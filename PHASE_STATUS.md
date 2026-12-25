@@ -1,0 +1,110 @@
+# StudyNest Phase Status Tracker
+
+## Phase 0 — Foundation, architecture and local development
+- **Status:** PASS
+- **Implemented requirements:**
+  - Monorepo structure (`apps/web`, `apps/api`, `supabase/migrations`, `infra/docker`, `infra/scripts`, `docs/adr`, `.github/workflows`)
+  - FastAPI application (`apps/api/app/main.py`) with `/healthz`, `/readyz` (distinguishing `ok`, `not_configured`, and `unavailable`), `/api/v1/info`, `X-Request-Id` middleware, CORS allowlist, and sanitized structured error responses (`code`, `message`, `request_id`, `field_errors`)
+  - Celery worker configuration (`apps/api/app/tasks/celery_app.py`) with deterministic smoke task (`app.tasks.smoke.echo_ping`)
+  - Next.js 15 App Router TypeScript (strict) web app (`apps/web`) with Tailwind CSS, Indigo & Violet CSS variable tokens, shadcn/ui config, typed `ApiClient` (`apps/web/lib/api-client.ts`) with timeout and `AbortSignal` support, and Phase 0 health smoke screen (`/`)
+  - Pinned lockfiles (`apps/api/uv.lock`, `apps/web/package-lock.json`), Docker Compose (`infra/docker/compose.dev.yml`), CI workflow (`.github/workflows/ci.yml`), `.env.example` (no secrets), and 5 ADRs (`docs/adr/001`–`005`)
+- **Changed files:**
+  - `.gitignore`
+  - `.env.example`
+  - `.github/workflows/ci.yml`
+  - `README.md`
+  - `PHASE_STATUS.md`
+  - `docs/adr/001-tenancy-model.md`
+  - `docs/adr/002-service-boundaries.md`
+  - `docs/adr/003-provider-abstraction.md`
+  - `docs/adr/004-async-worker-topology.md`
+  - `docs/adr/005-deployment-strategy.md`
+  - `supabase/migrations/README.md`
+  - `supabase/seed.sql`
+  - `infra/docker/api.Dockerfile`
+  - `infra/docker/compose.dev.yml`
+  - `infra/scripts/check_db.py`
+  - `apps/api/pyproject.toml`
+  - `apps/api/uv.lock`
+  - `apps/api/app/__init__.py`
+  - `apps/api/app/main.py`
+  - `apps/api/app/core/{__init__.py,config.py,errors.py,health.py,logging.py}`
+  - `apps/api/app/api/{__init__.py,v1/__init__.py,v1/router.py}`
+  - `apps/api/app/tasks/{__init__.py,celery_app.py,smoke.py}`
+  - `apps/api/app/{auth,db,services,rag,integrations}/__init__.py`
+  - `apps/api/tests/unit/{test_health.py,test_celery_smoke.py}`
+  - `apps/web/{package.json,package-lock.json,tsconfig.json,next.config.ts,tailwind.config.ts,postcss.config.js,eslint.config.mjs,vitest.config.ts,components.json}`
+  - `apps/web/styles/globals.css`
+  - `apps/web/lib/{utils.ts,api-client.ts}`
+  - `apps/web/app/{layout.tsx,page.tsx}`
+  - `apps/web/tests/{setup.ts,api-client.test.ts}`
+- **Database migration(s):** None in Phase 0 (migration conventions established in `supabase/migrations/README.md`).
+- **Commands executed:**
+  - `apps/api`: `uv sync --extra dev` → exit 0
+  - `apps/api`: `uv run ruff check .` → exit 0 (`All checks passed!`)
+  - `apps/api`: `uv run mypy app` → exit 0 (`Success: no issues found in 18 source files`)
+  - `apps/api`: `uv run pytest tests/unit -v` → exit 0 (6/6 passed)
+  - `apps/api`: `uv run python ../../infra/scripts/check_db.py` → exit 1 (`OperationalError: failed to resolve host 'db.xqjtrfuvgksuktudnwnm.supabase.co'` — DNS returns IPv6 `AAAA` record only; local host is IPv4-only)
+  - `apps/web`: `npm install` → exit 0
+  - `apps/web`: `npm run lint` → exit 0 (`No ESLint warnings or errors`)
+  - `apps/web`: `npm run typecheck` → exit 0
+  - `apps/web`: `npm run test` → exit 0 (4/4 passed)
+  - `apps/web`: `npm run build` → exit 0 (production build succeeded)
+- **Test evidence:**
+  - API unit tests: 6 passed (`test_healthz_returns_ok_and_request_id`, `test_readyz_distinguishes_not_configured_from_unavailable`, `test_readyz_returns_503_when_dependency_unavailable`, `test_structured_error_format_and_sanitization`, `test_api_v1_info`, `test_celery_smoke_task_eager_execution`)
+  - Web unit tests: 4 passed (`ApiClient` health parse, structured error mapping, timeout abort, caller `AbortSignal` propagation)
+  - Not run: live Redis-backed Celery worker test (Docker and `redis-server` are not installed on this machine; Celery smoke verified via deterministic eager execution)
+- **Known bugs / risks:**
+  - `npm install` reported 7 audit advisories in transitive dev/next dependencies; review during Phase 10 security audit.
+  - Direct Supabase host (`db.xqjtrfuvgksuktudnwnm.supabase.co`) is IPv6-only and unreachable on IPv4-only networks; requires Supabase Session Pooler (IPv4) URL for DB migrations and integration tests.
+- **External blockers (for upcoming phases):**
+  1. **Phase 1 blocker:** `design/reference/light/` and `design/reference/dark/` are missing from the workspace. All 29 Light Mode and 29 Dark Mode PNGs must be placed there before inspecting and implementing Phase 1 screens.
+  2. **Phase 2+ blocker:** Need IPv4-compatible Supabase **Session Pooler** connection string (`aws-0-<region>.pooler.supabase.com:5432`), plus `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (anon/publishable key) and server-only `SUPABASE_SERVICE_ROLE_KEY`.
+  3. **Phase 4+ environment note:** Local Docker or Redis instance (or managed Redis URL) is needed to run live Celery worker broker tests.
+- **Gate decision:** PASS (Phase 0 foundation builds cleanly, all unit tests, lint, and strict type checks pass; readiness endpoint properly distinguishes `not_configured` vs `unavailable`).
+- **Next action:** Pause for owner to provide the UI reference PNGs (`design/reference/light/` and `design/reference/dark/`) and Supabase IPv4 Session Pooler URL + Supabase keys, then begin Phase 1.
+
+## Phase 1 — Design system, responsive shells, public pages
+- **Status:** PASS (with note: visual pixel diff against reference PNGs deferred until PNGs are placed in `design/reference/{light,dark}`)
+- **Implemented requirements:**
+  - Canonical Indigo & Violet light/dark CSS custom properties and Tailwind mappings (`apps/web/styles/globals.css`, `apps/web/tailwind.config.ts`) with WCAG AA semantic status tokens and `prefers-reduced-motion` support
+  - No-flash `Light / Dark / System` theme system with `localStorage` persistence (`apps/web/components/theme-provider.tsx`, `apps/web/components/theme-switcher.tsx`, `apps/web/app/layout.tsx`)
+  - Reusable shadcn-aligned UI primitives (`apps/web/components/ui/`: `button`, `input`, `select`, `form-error`, `card`, `badge`, `alert`, `skeleton`, `empty-state`, `chart-frame`, `table`, `tabs`, `dialog`, `drawer`, `toast`, `skip-link`)
+  - Responsive shells: `PublicShell`, `AuthShell`, `StudentShell`, `AdminShell` (`apps/web/components/shells/`) with skip links, accessible mobile drawers, breadcrumbs, and distinct admin navigation
+  - Public routes: `/` (01 Landing), `/features` (02 Features), `/pricing` (03 Pricing driven by single non-secret `apps/web/lib/plans-config.ts` with monthly/yearly toggle and annual billing disclosure)
+  - Explicit development-status placeholder routes (`/login`, `/register`, `/reset-password`, `/app`, `/admin`) and dev-only component showcase (`/dev/components`, gated via `notFound()` in production)
+- **Changed files:**
+  - `apps/web/styles/globals.css`
+  - `apps/web/tailwind.config.ts`
+  - `apps/web/app/layout.tsx`
+  - `apps/web/lib/plans-config.ts`
+  - `apps/web/components/{brand-logo.tsx,theme-provider.tsx,theme-switcher.tsx,pricing-catalog.tsx,dev-components-showcase.tsx}`
+  - `apps/web/components/ui/{alert,badge,button,card,chart-frame,dialog,drawer,empty-state,form-error,input,select,skeleton,skip-link,table,tabs,toast}.tsx`
+  - `apps/web/components/shells/{public-shell,auth-shell,student-shell,admin-shell}.tsx`
+  - `apps/web/app/(public)/{layout.tsx,page.tsx,features/page.tsx,pricing/page.tsx}`
+  - `apps/web/app/(auth)/{login,register,reset-password}/page.tsx`
+  - `apps/web/app/(student)/app/page.tsx`
+  - `apps/web/app/admin/page.tsx`
+  - `apps/web/app/dev/components/page.tsx`
+  - `apps/web/tests/{setup.ts,phase1-ui.test.tsx}`
+  - Removed Phase 0 root `apps/web/app/page.tsx`
+- **Database migration(s):** None in Phase 1.
+- **Commands executed:**
+  - `apps/web`: `npm run lint` → exit 0 (`No ESLint warnings or errors`)
+  - `apps/web`: `npm run typecheck` → exit 0
+  - `apps/web`: `npm run test` → exit 0 (8/8 tests passed across 2 test files)
+  - `apps/web`: `npm run build` → exit 0 (12/12 routes built cleanly)
+- **Test evidence:**
+  - `tests/api-client.test.ts`: 4/4 passed
+  - `tests/phase1-ui.test.tsx`: 4/4 passed (theme switching + `localStorage` persistence, monthly/yearly pricing toggle + annual billing disclosure, Dialog `Escape` close + `aria-modal`, Tabs switching)
+  - Not run: visual screenshot comparison against `01-landing.png`–`03-pricing.png` (reference PNGs are not yet placed in `design/reference/light/` and `design/reference/dark/`).
+- **Known bugs / risks:**
+  - Visual polish against approved desktop PNGs should be verified once `design/reference/{light,dark}` PNGs are added.
+- **External blockers (for Phase 2):**
+  - Supabase IPv4 **Session Pooler** connection string (`aws-0-<region>.pooler.supabase.com:5432`) for running SQL migrations & RLS integration tests
+  - Supabase **Publishable / Anon Key** (`NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` / `SUPABASE_PUBLISHABLE_KEY`) and server-only **Service Role Key** (`SUPABASE_SERVICE_ROLE_KEY`) for Phase 2 Supabase Auth & JWT verification
+- **Gate decision:** PASS (tokens centralized, shells and public pages built, lint/typecheck/tests/production build all green; no dead-end buttons).
+- **Next action:** Begin **Phase 2 — Authentication, profile, onboarding and tenancy** (migrations, RLS, FastAPI JWT verification, Supabase Auth integration, and auth/onboarding/settings UI). Live Supabase Auth/DB migration execution requires the IPv4 Session Pooler URL and Supabase keys; deterministic unit/API/UI tests can proceed alongside or pause for credentials.
+
+## Phase 2 — Authentication, profile, onboarding and tenancy
+- **Status:** NOT_STARTED

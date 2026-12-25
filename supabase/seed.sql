@@ -1,0 +1,2 @@
+-- Local development seed script (OPT-IN ONLY; never run against staging/production).
+-- Populated in Phases 2+ with deterministic local test fixtures.

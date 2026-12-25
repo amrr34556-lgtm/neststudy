@@ -1,0 +1,104 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  /* Canonical Indigo & Violet Light Tokens */
+  --sn-bg: #f5f3ff;
+  --sn-surface: #ffffff;
+  --sn-surface-subtle: #faf9ff;
+  --sn-fg: #1e1b4b;
+  --sn-muted: #6b6789;
+  --sn-border: #e3dff2;
+  --sn-primary: #4f46e5;
+  --sn-primary-hover: #4338ca;
+  --sn-on-primary: #ffffff;
+  --sn-selected: #ece9fe;
+  --sn-deep-brand: #312e81;
+  --sn-on-deep-brand: #ffffff;
+  --sn-ring: #4f46e5;
+
+  /* Semantic Status Tokens (Light - WCAG AA contrast) */
+  --sn-success-bg: #ecfdf5;
+  --sn-success-fg: #065f46;
+  --sn-success-border: #a7f3d0;
+  --sn-warning-bg: #fffbeb;
+  --sn-warning-fg: #92400e;
+  --sn-warning-border: #fde68a;
+  --sn-error-bg: #fef2f2;
+  --sn-error-fg: #991b1b;
+  --sn-error-border: #fecaca;
+  --sn-info-bg: #eef2ff;
+  --sn-info-fg: #3730a3;
+  --sn-info-border: #c7d2fe;
+
+  color-scheme: light;
+}
+
+.dark {
+  /* Canonical Indigo & Violet Dark Tokens */
+  --sn-bg: #111827;
+  --sn-surface: #1b2033;
+  --sn-surface-subtle: #161b2c;
+  --sn-fg: #f3f1ff;
+  --sn-muted: #a8adc6;
+  --sn-border: #333a54;
+  --sn-primary: #a78bfa;
+  --sn-primary-hover: #c4b5fd;
+  --sn-on-primary: #18132d;
+  --sn-selected: #332a57;
+  --sn-deep-brand: #28213f;
+  --sn-on-deep-brand: #f3f1ff;
+  --sn-ring: #a78bfa;
+
+  /* Semantic Status Tokens (Dark - WCAG AA contrast) */
+  --sn-success-bg: #064e3b;
+  --sn-success-fg: #d1fae5;
+  --sn-success-border: #059669;
+  --sn-warning-bg: #78350f;
+  --sn-warning-fg: #fef3c7;
+  --sn-warning-border: #d97706;
+  --sn-error-bg: #7f1d1d;
+  --sn-error-fg: #fee2e2;
+  --sn-error-border: #dc2626;
+  --sn-info-bg: #312e81;
+  --sn-info-fg: #e0e7ff;
+  --sn-info-border: #6366f1;
+
+  color-scheme: dark;
+}
+
+@layer base {
+  * {
+    border-color: var(--sn-border);
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+
+  html,
+  body {
+    background-color: var(--sn-bg);
+    color: var(--sn-fg);
+    overflow-x: clip;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--sn-ring);
+    outline-offset: 2px;
+  }
+}
