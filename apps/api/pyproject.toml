@@ -13,6 +13,8 @@ dependencies = [
     "redis>=5.2.0,<6.0.0",
     "psycopg[binary,pool]>=3.2.0,<4.0.0",
     "structlog>=24.4.0,<25.0.0",
+    "pypdf>=7.4.2",
+    "python-docx>=1.2.0",
 ]
 
 [project.optional-dependencies]
@@ -33,10 +35,11 @@ packages = ["app"]
 
 [tool.ruff]
 target-version = "py312"
-line-length = 100
+line-length = 120
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
+ignore = ["B008"]
 
 [tool.mypy]
 python_version = "3.12"

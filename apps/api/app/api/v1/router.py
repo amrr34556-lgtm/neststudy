@@ -5,6 +5,10 @@ from __future__ import annotations
 from fastapi import APIRouter
 from pydantic import BaseModel
 
+from app.api.v1.account import account_router
+from app.api.v1.documents import documents_router
+from app.api.v1.workspaces import workspaces_router
+
 api_v1_router = APIRouter()
 
 
@@ -22,3 +26,8 @@ async def api_info() -> ApiInfoResponse:
         service="studynest-api",
         status="ok",
     )
+
+
+api_v1_router.include_router(account_router)
+api_v1_router.include_router(workspaces_router)
+api_v1_router.include_router(documents_router)

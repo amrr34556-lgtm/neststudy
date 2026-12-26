@@ -10,13 +10,25 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.v1.router import api_v1_router
+from app.auth.jwt import JwtVerifier
 from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
 from app.core.health import HealthResponse, ReadinessResponse, evaluate_readiness
 from app.core.logging import configure_logging
+from app.core.rate_limit import RateLimiter
+from app.db.repository import StudyNestRepository
+from app.integrations.storage import InMemoryStorageAdapter, StorageAdapter
+from app.rag.embeddings import DeterministicEmbeddingProvider, EmbeddingProvider
 
 
-def create_app(settings_override: Settings | None = None) -> FastAPI:
+def create_app(
+    settings_override: Settings | None = None,
+    *,
+    jwt_hs256_secret: str | None = None,
+    repository: StudyNestRepository | None = None,
+    storage: StorageAdapter | None = None,
+    embedder: EmbeddingProvider | None = None,
+) -> FastAPI:
     """Create and configure the StudyNest FastAPI application."""
     settings = settings_override or get_settings()
     configure_logging(settings.log_level)
@@ -29,6 +41,11 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     )
 
     app.state.settings = settings
+    app.state.repository = repository or StudyNestRepository()
+    app.state.jwt_verifier = JwtVerifier(settings, hs256_secret=jwt_hs256_secret)
+    app.state.rate_limiter = RateLimiter()
+    app.state.storage = storage or InMemoryStorageAdapter()
+    app.state.embedder = embedder or DeterministicEmbeddingProvider()
 
     app.add_middleware(
         CORSMiddleware,

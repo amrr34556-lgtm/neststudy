@@ -28,6 +28,15 @@ def main() -> int:
                 )
                 ext = cur.fetchone()
                 print("pgvector:", ext)
+
+                cur.execute(
+                    "SELECT tablename, rowsecurity FROM pg_tables "
+                    "WHERE schemaname = 'public' ORDER BY tablename"
+                )
+                tables = cur.fetchall()
+                print(f"Public tables ({len(tables)}):")
+                for name, rls in tables:
+                    print(f"  - {name}: rls={rls}")
         return 0
     except Exception as exc:
         print(f"Database check failed: {type(exc).__name__}")

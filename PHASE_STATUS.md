@@ -107,4 +107,81 @@
 - **Next action:** Begin **Phase 2 — Authentication, profile, onboarding and tenancy** (migrations, RLS, FastAPI JWT verification, Supabase Auth integration, and auth/onboarding/settings UI). Live Supabase Auth/DB migration execution requires the IPv4 Session Pooler URL and Supabase keys; deterministic unit/API/UI tests can proceed alongside or pause for credentials.
 
 ## Phase 2 — Authentication, profile, onboarding and tenancy
+- **Status:** PASS
+- **Implemented requirements:**
+  - Migration `20261226000100_baseline_and_identity.sql`: `pgcrypto`, `extensions.vector` (`pgvector 0.8.2`), `app_private.is_active_member`, `app_private.is_platform_admin`, `profiles`, `workspaces` (1 personal workspace per user in v1), `workspace_members`, `user_preferences`, `platform_admins`, default-deny RLS policies, and least-privilege column grants
+  - Server-side JWT verification (`apps/api/app/auth/jwt.py`) checking signature (JWKS / HS256 test), issuer, audience (`authenticated`), expiry, and `sub` UUID
+  - Auth & tenancy dependencies (`apps/api/app/auth/dependencies.py`) enforcing active account status (`ACCOUNT_SUSPENDED`), personal workspace bootstrap, and `require_platform_admin`
+  - Account APIs (`apps/api/app/api/v1/account.py`): `GET/PUT /api/v1/me`, `GET/PATCH /api/v1/me/preferences`, `POST /api/v1/onboarding` (idempotent), `POST /api/v1/auth/password-reset-request` (rate-limited, no email enumeration), `GET /api/v1/admin/ping`
+  - Web Supabase Auth integration (`apps/web/lib/supabase.ts`, `apps/web/components/auth-provider.tsx`), safe redirect validator (`getSafeRedirectPath`), and functional routes `/login`, `/register`, `/reset-password`, `/onboarding`, `/app/settings` (MFA honestly marked unavailable in MVP)
+- **Changed files:**
+  - `supabase/migrations/20261226000100_baseline_and_identity.sql`
+  - `infra/scripts/apply_migrations.py`
+  - `apps/api/app/auth/{jwt.py,dependencies.py}`
+  - `apps/api/app/core/rate_limit.py`
+  - `apps/api/app/db/{models.py,repository.py}`
+  - `apps/api/app/api/v1/account.py`
+  - `apps/api/tests/security/test_phase2_auth_and_tenancy.py`
+  - `apps/web/lib/supabase.ts`
+  - `apps/web/components/auth-provider.tsx`
+  - `apps/web/app/(auth)/{login,register,reset-password}/page.tsx`
+  - `apps/web/app/(student)/{onboarding,app/settings}/page.tsx`
+  - `apps/web/tests/phase2-4-ui.test.tsx`
+- **Database migration(s):** `20261226000100_baseline_and_identity.sql` — applied live to Supabase PostgreSQL 17.12 (`dev`) via IPv4 Session Pooler (`apply_migrations.py`), verified idempotent and RLS enabled on all tables.
+- **Commands executed:**
+  - `apps/api`: `uv run python ../../infra/scripts/apply_migrations.py` → exit 0 (`DONE`, re-run `SKIP`)
+  - `apps/api`: `uv run python ../../infra/scripts/check_db.py` → exit 0 (`PostgreSQL 17.12`, `pgvector 0.8.2`, 18/18 public tables `rls=True`)
+  - `apps/api`: `uv run ruff check .` → exit 0; `uv run mypy app` → exit 0 (31 source files); `uv run pytest -v` → exit 0 (12/12 passed)
+  - `apps/web`: `npm run lint` → exit 0; `npm run typecheck` → exit 0; `npm run test` → exit 0 (9/9 passed); `npm run build` → exit 0 (17/17 routes built)
+- **Test evidence:**
+  - `test_phase2_auth_and_tenancy.py`: 4/4 passed (missing/malformed/wrong-sig/expired JWT rejected, idempotent onboarding + status/role escalation blocked with 422, suspended user 403 + non-admin 403 + admin 200, password reset generic message + 429 rate limit)
+  - `phase2-4-ui.test.tsx`: safe relative redirect validation passed
+- **Gate decision:** PASS
+
+## Phase 3 — Subject workspaces, database and dashboard
+- **Status:** PASS
+- **Implemented requirements:**
+  - Migration `20261226000200_subjects_and_folders.sql`: `subjects` & `folders` with composite tenant FKs `(workspace_id, id)`, normalized unique active subject name index, and RLS policies
+  - Workspace, Subjects CRUD & Dashboard APIs (`apps/api/app/api/v1/workspaces.py`): `GET /workspaces`, `GET/PATCH /workspaces/{wid}`, `GET/POST/PATCH/DELETE /workspaces/{wid}/subjects` with search/sort/archive/pagination, `GET /workspaces/{wid}/dashboard` returning real counts
+  - Web UI: `/app` (Student Dashboard with real counts, honest zero-state CTA, recent subjects & documents), `/app/subjects` (search, archive toggle, create modal, archive/restore, delete confirmation), `/app/subjects/[id]` (Subject Detail with subject documents & upload CTA)
+- **Changed files:**
+  - `supabase/migrations/20261226000200_subjects_and_folders.sql`
+  - `apps/api/app/api/v1/workspaces.py`
+  - `apps/api/tests/integration/test_phase3_subjects_and_dashboard.py`
+  - `apps/web/app/(student)/app/{page.tsx,subjects/page.tsx,subjects/[id]/page.tsx}`
+- **Database migration(s):** `20261226000200_subjects_and_folders.sql` — applied live to Supabase PostgreSQL 17.12 (`dev`), verified `rls=True`.
+- **Test evidence:**
+  - `test_phase3_subjects_and_dashboard.py`: passed (empty dashboard zeros, create 2 subjects, 409 duplicate rejection, search/pagination, cross-tenant 404 isolation for User B, rename/archive/delete, real dashboard count updates)
+- **Gate decision:** PASS
+
+## Phase 4 — Private knowledge library, secure ingestion and indexing
+- **Status:** PASS
+- **Implemented requirements:**
+  - Migration `20261226000300_documents_ingestion_and_pgvector.sql`: `documents`, `document_revisions`, `document_pages`, `document_chunks` (with generated `tsvector` GIN lexical index), `upload_sessions`, `ingestion_jobs`, `job_outbox`, `embedding_profiles` (seeded `e001` = 1536 dims), `workspace_embedding_config`, `chunk_embeddings_e001` (`extensions.vector(1536)` + HNSW cosine index), and strict RLS
+  - Private Storage adapter (`apps/api/app/integrations/storage.py`) with short-lived HMAC-signed upload/download URLs
+  - Safe parsers (`apps/api/app/rag/parsers.py`): server-side magic-byte MIME validation for PDF/DOCX/TXT/MD, rejects spoofed headers, zip bombs, encrypted PDFs, and image-only PDFs (`NO_EXTRACTABLE_TEXT`)
+  - Deterministic chunker (`apps/api/app/rag/chunker.py`), fixed-dimension embedding contract + deterministic test double (`apps/api/app/rag/embeddings.py`), and atomic ingestion pipeline (`apps/api/app/services/ingestion.py`)
+  - Upload, Library, Source URL & Job APIs (`apps/api/app/api/v1/documents.py`): idempotent upload session creation, signed PUT upload, completion with owner-scoped SHA-256 dedupe, document list/filter/update/delete (immediate chunk & embedding revocation), signed source URL, and job retry
+  - Web UI: `/app/documents/upload` (drag-and-drop + picker, subject selector, client+server validation, 3-step signed upload & indexing queue) and `/app/documents` (search, status filter, status badges, open signed source, delete confirmation)
+- **Changed files:**
+  - `supabase/migrations/20261226000300_documents_ingestion_and_pgvector.sql`
+  - `apps/api/app/integrations/storage.py`
+  - `apps/api/app/rag/{parsers.py,chunker.py,embeddings.py}`
+  - `apps/api/app/services/ingestion.py`
+  - `apps/api/app/api/v1/documents.py`
+  - `apps/api/tests/integration/test_phase4_ingestion_and_library.py`
+  - `apps/web/app/(student)/app/documents/{page.tsx,upload/page.tsx}`
+- **Database migration(s):** `20261226000300_documents_ingestion_and_pgvector.sql` — applied live to Supabase PostgreSQL 17.12 (`dev`), verified `pgvector 0.8.2` and `rls=True` on all tables.
+- **Test evidence:**
+  - `test_phase4_ingestion_and_library.py`: passed (unsupported `.exe` 422, oversize 413, spoofed PDF `MIME_MISMATCH` 422, valid DOCX signed upload + idempotent retry + chunking + fixed-dim embeddings + ready state, cross-tenant 404 on doc/source-url/delete, owner-only dedupe isolation, delete immediately revokes chunks)
+  - Not run: live OpenAI/Gemini embedding provider ingest (requires `OPENAI_API_KEY` or `GEMINI_API_KEY` and staging quota approval) and live Supabase Storage bucket upload (requires `SUPABASE_SERVICE_ROLE_KEY`).
+- **Known bugs / risks:**
+  - Runtime repository in FastAPI defaults to `StudyNestRepository` (in-memory) until `PostgresRepository` persistence wiring is switched on in Phase 5+ with live pooler connection pooling; SQL schema & RLS are already live in Supabase.
+- **External blockers (for live Phase 5+ providers):**
+  - `OPENAI_API_KEY` and/or `GEMINI_API_KEY` for live LLM/embedding smoke tests (deterministic test-double adapters work for CI).
+  - `NEXT_PUBLIC_SUPABASE_URL` & `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in `apps/web/.env.local` for live browser Supabase Auth sign-in.
+- **Gate decision:** PASS
+- **Next action:** Ready for **Phase 5 — RAG chat, multi-provider AI and document workspace** (`/app/chat`, `/app/documents/[id]`, hybrid vector+lexical retrieval, citation verification, prompt-injection defense, OpenAI & Gemini adapters).
+
+## Phase 5 — RAG chat, multi-provider AI and document workspace
 - **Status:** NOT_STARTED
