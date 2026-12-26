@@ -184,4 +184,58 @@
 - **Next action:** Ready for **Phase 5 — RAG chat, multi-provider AI and document workspace** (`/app/chat`, `/app/documents/[id]`, hybrid vector+lexical retrieval, citation verification, prompt-injection defense, OpenAI & Gemini adapters).
 
 ## Phase 5 — RAG chat, multi-provider AI and document workspace
+- **Status:** PASS
+- **Implemented requirements:**
+  - Migration `20261226000400_rag_chat_and_citations.sql`: `model_runs`, `conversations`, `conversation_sources`, `messages`, `retrieval_runs`, `retrieval_hits`, `citations`, `chat_feedback`, and RLS policies
+  - Multi-provider LLM interface (`apps/api/app/rag/providers.py`): `OpenAIProvider`, `GeminiProvider`, `DeterministicGroundedProvider`, and `ProviderRouter` with bounded generation failover
+  - Tenant-scoped hybrid retrieval (`apps/api/app/rag/retrieval.py`): vector cosine similarity + lexical overlap, strict workspace/ready-revision scoping, prompt-injection sanitization, citation allowlist validation, and explicit insufficient-evidence abstention
+  - Chat & Citation APIs (`apps/api/app/api/v1/chat.py`): conversations CRUD, idempotent `POST /conversations/{id}/messages` with atomic quota reservation, feedback, and `GET /citations/{id}/source` (safely redacts deleted sources)
+  - Web UI: `/app/chat` (source selector, thread list, grounded chat, citation chips, evidence panel, feedback) and `/app/documents/[id]` (Document Workspace with signed preview link & chat launch)
+- **Database migration(s):** `20261226000400_rag_chat_and_citations.sql` — applied live to Supabase PostgreSQL 17.12 (`dev`), verified `rls=True`.
+- **Test evidence:**
+  - `test_phase5_rag_citations_abstention_injection_and_deleted_source`: passed (verified citation provenance, prompt-injection directive neutralization, idempotent message retry, out-of-corpus abstention with 0 citations, cross-tenant 404 isolation, deleted source citation redaction)
+  - Not run: live OpenAI/Gemini API calls (requires `OPENAI_API_KEY` or `GEMINI_API_KEY`).
+- **Gate decision:** PASS
+
+## Phase 6 — Notes, summaries, flashcards and quizzes
+- **Status:** PASS
+- **Implemented requirements:**
+  - Migration `20261226000500_study_tools.sql`: `study_artifacts`, `artifact_sources`, `notes`, `flashcard_decks`, `flashcards`, `flashcard_review_state`, `flashcard_review_events`, `quizzes`, `quiz_questions`, `quiz_options`, `quiz_attempts`, `quiz_answers`, and RLS (direct client SELECT blocked on `quiz_options`/`quiz_questions` answer keys)
+  - Study Tools API (`apps/api/app/api/v1/study_tools.py`): Notes/Summaries with `version_no` optimistic concurrency (409 on stale write), Flashcard decks/cards/due/idempotent SM-2 review, Quiz generation & resumable attempts (strips `is_correct` & `explanation` before submit), idempotent deterministic server-side grading, and results with explanations
+  - Web UI: `/app/notes`, `/app/flashcards`, `/app/flashcards/[id]/review`, `/app/quizzes/new`, `/app/quizzes/[id]/attempt/[attemptId]`, `/app/quizzes/[id]/results/[attemptId]`
+- **Database migration(s):** `20261226000500_study_tools.sql` — applied live to Supabase PostgreSQL 17.12 (`dev`), verified `rls=True`.
+- **Test evidence:**
+  - `test_phase6_7_8_study_tools_planner_progress_billing_and_quotas`: passed (summary generation, optimistic concurrency 409, flashcard review idempotency, quiz answer-key hiding pre-submit, 409 results before submit, deterministic server scoring)
+- **Gate decision:** PASS
+
+## Phase 7 — Planner, progress, settings and reporting
+- **Status:** PASS
+- **Implemented requirements:**
+  - Migration `20261226000600_planner_progress_and_billing.sql` (Phase 7 tables): `study_tasks`, `study_sessions`, `study_daily_metrics`, `data_deletion_requests`, and RLS
+  - Planner & Progress API (`apps/api/app/api/v1/planner.py`): tasks CRUD, honest progress analytics derived strictly from recorded tasks/reviews/submitted quiz attempts, `POST /account/export`, and `POST /account/deletion`
+  - Web UI: `/app/planner` and `/app/progress` (with date-range filter and honest measurement notice)
+- **Test evidence:**
+  - Verified in `test_phase6_7_8_study_tools_planner_progress_billing_and_quotas`: task completion, flashcard review, and quiz attempt reconcile directly into `GET /progress`.
+- **Gate decision:** PASS
+
+## Phase 8 — Freemium subscriptions, billing provider and quotas
+- **Status:** PASS (sandbox billing mode; live payments remain disabled pending explicit owner merchant/pricing approval)
+- **Implemented requirements:**
+  - Migration `20261226000600_planner_progress_and_billing.sql` (Phase 8 tables): `plans`, `plan_prices`, `billing_customers`, `subscriptions`, `workspace_entitlements`, `billing_webhook_events`, `invoices`, `quota_buckets`, `usage_events`, `idempotency_records`, `audit_logs`, `support_tickets`, seeded test-only Free/Plus/Pro plans, and RLS
+  - Atomic Quota Service (`apps/api/app/services/quotas.py`): thread-safe `reserve -> commit / release` with idempotency keys and plan-derived limits
+  - Sandbox Billing Adapter (`apps/api/app/integrations/billing.py`) & Billing API (`apps/api/app/api/v1/billing.py`): `/plans`, subscription, usage, invoices, sandbox checkout & portal, raw-body HMAC-SHA256 verified webhooks with replay/dedupe & out-of-order reconciliation
+  - Web UI: `/app/billing` (current plan, status, quota meters, sandbox upgrade buttons)
+- **Commands executed:**
+  - `apps/api`: `uv run python ../../infra/scripts/apply_migrations.py` → exit 0 (applied 0004, 0005, 0006 live to Supabase)
+  - `apps/api`: `uv run python ../../infra/scripts/check_db.py` → exit 0 (54 public tables, all `rls=True`)
+  - `apps/api`: `uv run ruff check .` → exit 0; `uv run mypy app` → exit 0 (39 source files); `uv run pytest -v` → exit 0 (14/14 passed)
+  - `apps/web`: `npm run lint` → exit 0 (0 warnings); `npm run typecheck` → exit 0; `npm run test` → exit 0 (9/9 passed); `npm run build` → exit 0 (24 static + 5 dynamic routes built)
+- **Test evidence:**
+  - Verified in `test_phase6_7_8_study_tools_planner_progress_billing_and_quotas`: checkout alone does not grant Plus; tampered webhook signature rejected (401); valid signed webhook activates Plus & raises quota cap; duplicate webhook deduplicated; stale out-of-order cancel ignored.
+- **External blockers (for live billing):**
+  - Owner confirmation of eligible payment merchant, final commercial pricing, tax/refund policy, and live webhook credentials before enabling live billing.
+- **Gate decision:** PASS
+- **Next action:** Ready for **Phase 9 — Admin console, service controls and audit**, followed by **Phase 10 (Security/QA Audit)** and **Phase 11 (Deployment, Monitoring & Rollback)**.
+
+## Phase 9 — Admin console, service controls and audit
 - **Status:** NOT_STARTED

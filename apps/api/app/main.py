@@ -9,7 +9,10 @@ from fastapi import FastAPI, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.api.v1.chat import ChatStore
+from app.api.v1.planner import PlannerStore
 from app.api.v1.router import api_v1_router
+from app.api.v1.study_tools import StudyToolsStore
 from app.auth.jwt import JwtVerifier
 from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
@@ -17,8 +20,36 @@ from app.core.health import HealthResponse, ReadinessResponse, evaluate_readines
 from app.core.logging import configure_logging
 from app.core.rate_limit import RateLimiter
 from app.db.repository import StudyNestRepository
+from app.integrations.billing import SandboxBillingAdapter
 from app.integrations.storage import InMemoryStorageAdapter, StorageAdapter
 from app.rag.embeddings import DeterministicEmbeddingProvider, EmbeddingProvider
+from app.rag.providers import (
+    DeterministicGroundedProvider,
+    GeminiProvider,
+    LLMProvider,
+    OpenAIProvider,
+    ProviderRouter,
+)
+from app.services.quotas import QuotaService
+
+
+def _build_provider_router(settings: Settings) -> ProviderRouter:
+    primary: LLMProvider
+    fallback: LLMProvider | None = None
+
+    if settings.ai_primary_provider == "openai" and settings.openai_api_key:
+        primary = OpenAIProvider(settings.openai_api_key)
+    elif settings.ai_primary_provider == "gemini" and settings.gemini_api_key:
+        primary = GeminiProvider(settings.gemini_api_key)
+    else:
+        primary = DeterministicGroundedProvider()
+
+    if settings.ai_fallback_provider == "gemini" and settings.gemini_api_key:
+        fallback = GeminiProvider(settings.gemini_api_key)
+    elif settings.ai_fallback_provider == "openai" and settings.openai_api_key:
+        fallback = OpenAIProvider(settings.openai_api_key)
+
+    return ProviderRouter(primary=primary, fallback=fallback)
 
 
 def create_app(
@@ -28,6 +59,7 @@ def create_app(
     repository: StudyNestRepository | None = None,
     storage: StorageAdapter | None = None,
     embedder: EmbeddingProvider | None = None,
+    provider_router: ProviderRouter | None = None,
 ) -> FastAPI:
     """Create and configure the StudyNest FastAPI application."""
     settings = settings_override or get_settings()
@@ -46,6 +78,14 @@ def create_app(
     app.state.rate_limiter = RateLimiter()
     app.state.storage = storage or InMemoryStorageAdapter()
     app.state.embedder = embedder or DeterministicEmbeddingProvider()
+    app.state.provider_router = provider_router or _build_provider_router(settings)
+    app.state.chat_store = ChatStore()
+    app.state.study_store = StudyToolsStore()
+    app.state.planner_store = PlannerStore()
+    app.state.quota_service = QuotaService()
+    app.state.billing_adapter = SandboxBillingAdapter(
+        webhook_secret=settings.billing_webhook_secret or "sandbox-webhook-signing-secret"
+    )
 
     app.add_middleware(
         CORSMiddleware,
