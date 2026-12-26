@@ -152,11 +152,12 @@ export default function NotesPage() {
               </Select>
               <Button
                 variant="secondary"
+                className="w-full"
                 disabled={!accessToken || !summaryDocId}
                 onClick={handleGenerateSummary}
               >
-                <FileText className="h-4 w-4" aria-hidden="true" />
-                Generate Grounded Summary
+                <FileText className="h-4 w-4 shrink-0" aria-hidden="true" />
+                Generate Summary
               </Button>
             </div>
           </CardContent>

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -544,6 +545,7 @@ async def create_deck(
 async def generate_deck(
     workspace_id: uuid.UUID,
     body: GenerateDeckRequest,
+    request: Request,
     ctx: AuthenticatedContext = Depends(get_authenticated_context),
     repo: StudyNestRepository = Depends(get_repository),
     store: StudyToolsStore = Depends(get_study_store),
@@ -559,14 +561,38 @@ async def generate_deck(
         subject_id=body.subject_id,
     )
     store.decks[deck.id] = deck
-    for idx in range(min(body.card_count, len(chunks))):
-        _doc_id, title, text = chunks[idx]
+
+    generated_pairs: list[tuple[str, str]] = []
+    router: ProviderRouter | None = getattr(request.app.state, "provider_router", None)
+    if router is not None:
+        source_text = "\n\n".join(f"[{t}]: {txt[:500]}" for _, t, txt in chunks[:6])
+        raw_json = router.generate_json(
+            f"Generate {body.card_count} active-recall flashcards strictly from these study sources. "
+            'Return a JSON array of objects with keys "front" and "back".\n\n'
+            f"Sources:\n{source_text}"
+        )
+        if raw_json:
+            try:
+                parsed = json.loads(raw_json)
+                if isinstance(parsed, list):
+                    for item in parsed[: body.card_count]:
+                        if isinstance(item, dict) and item.get("front") and item.get("back"):
+                            generated_pairs.append((str(item["front"]).strip(), str(item["back"]).strip()))
+            except ValueError:
+                pass
+
+    if not generated_pairs:
+        for idx in range(min(body.card_count, len(chunks))):
+            _doc_id, title, text = chunks[idx]
+            generated_pairs.append((f"Key concept #{idx + 1} from {title}", text[:300].strip()))
+
+    for idx, (front, back) in enumerate(generated_pairs):
         card = FlashcardRecord(
             id=uuid.uuid4(),
             workspace_id=workspace_id,
             deck_id=deck.id,
-            front_text=f"Key concept #{idx + 1} from {title}",
-            back_text=text[:300].strip(),
+            front_text=front,
+            back_text=back,
             position=idx,
         )
         store.cards[card.id] = card

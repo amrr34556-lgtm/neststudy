@@ -43,7 +43,7 @@ export default function StudentDashboardPage() {
   }, [accessToken, workspaceId]);
 
   return (
-    <StudentShell pageTitle="Student Dashboard" breadcrumb="Workspace / Overview">
+    <StudentShell pageTitle="Dashboard" breadcrumb="Workspace / Overview">
       <div className="space-y-6">
         {!authLoading && !accessToken && (
           <Alert variant="info" title="Sign in to view your workspace">

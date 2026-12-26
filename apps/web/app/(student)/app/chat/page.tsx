@@ -237,10 +237,7 @@ export default function AiChatPage() {
         {/* Center: Conversation */}
         <Card className={`min-h-[520px] flex-col lg:col-span-6 ${mobileTab === "chat" ? "flex" : "hidden lg:flex"}`}>
           <CardHeader className="border-b border-border">
-            <div className="flex items-center justify-between">
-              <CardTitle className="text-base">Source-Grounded Chat</CardTitle>
-              <Badge variant="info">Grounded Mode</Badge>
-            </div>
+            <CardTitle className="text-base">Document Chat</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-1 flex-col gap-4 pt-4">
             {error && <Alert variant="error">{error}</Alert>}

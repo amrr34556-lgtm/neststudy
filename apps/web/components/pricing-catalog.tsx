@@ -2,8 +2,7 @@
 
 import { Check } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
-import { Alert } from "@/components/ui/alert";
+import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import {
@@ -22,28 +21,66 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { apiClient } from "@/lib/api-client";
 import {
   formatUsdFromMinor,
   PLAN_CATALOG,
-  PLAN_CATALOG_IS_SANDBOX_PLACEHOLDER,
   type BillingInterval,
+  type PlanTierConfig,
 } from "@/lib/plans-config";
 import { cn } from "@/lib/utils";
 
+interface ApiPlanRow {
+  code: "free" | "plus" | "pro";
+  name: string;
+  monthly_amount_minor: number;
+  yearly_amount_minor: number;
+  limits: {
+    subjects: number;
+    documents: number;
+    ai_questions_monthly: number;
+    storage_bytes: number;
+  };
+}
+
 export function PricingCatalog() {
   const [interval, setInterval] = useState<BillingInterval>("month");
+  const [plans, setPlans] = useState<PlanTierConfig[]>(PLAN_CATALOG);
+
+  useEffect(() => {
+    apiClient
+      .request<{ plans: ApiPlanRow[] }>("/api/v1/plans")
+      .then((res) => {
+        if (!res.plans?.length) return;
+        setPlans((prev) =>
+          prev.map((tier) => {
+            const live = res.plans.find((p) => p.code === tier.code);
+            if (!live) return tier;
+            const mb = Math.round(live.limits.storage_bytes / (1024 * 1024));
+            const storageLabel = mb >= 1024 ? `${(mb / 1024).toFixed(0)} GB` : `${mb} MB`;
+            return {
+              ...tier,
+              name: live.name,
+              monthlyPriceUsdMinor: live.monthly_amount_minor,
+              yearlyPriceUsdMinor: live.yearly_amount_minor,
+              limits: {
+                ...tier.limits,
+                subjects: `Up to ${live.limits.subjects} subjects`,
+                documents: `Up to ${live.limits.documents} documents`,
+                aiQuestionsPerMonth: `${live.limits.ai_questions_monthly.toLocaleString()} questions / month`,
+                storage: `${storageLabel} storage`,
+              },
+            };
+          })
+        );
+      })
+      .catch(() => {});
+  }, []);
 
   return (
-    <div className="space-y-12">
-      {PLAN_CATALOG_IS_SANDBOX_PLACEHOLDER && (
-        <Alert variant="info" title="Configurable development plan catalog">
-          Prices and quota caps shown below are development placeholders from a single
-          configuration source. Live billing checkout is disabled until Phase 8 billing approval.
-        </Alert>
-      )}
-
+    <div className="space-y-10">
       {/* Billing interval toggle */}
-      <div className="flex flex-col items-center gap-3">
+      <div className="flex flex-col items-center gap-2">
         <div
           role="group"
           aria-label="Billing interval"
@@ -76,14 +113,11 @@ export function PricingCatalog() {
             Yearly billing
           </button>
         </div>
-        <p className="text-xs text-muted">
-          Annual plans bill once per year while monthly AI usage quotas reset every month (UTC).
-        </p>
       </div>
 
       {/* Plan cards */}
       <div className="grid gap-6 lg:grid-cols-3">
-        {PLAN_CATALOG.map((plan) => {
+        {plans.map((plan) => {
           const isFree = plan.monthlyPriceUsdMinor === 0;
           const monthlyEquivalentMinor =
             interval === "year"
@@ -105,7 +139,7 @@ export function PricingCatalog() {
               <CardHeader>
                 <div className="flex items-center justify-between gap-2">
                   <CardTitle>{plan.name}</CardTitle>
-                  {plan.highlighted && <Badge variant="primary">Most Popular</Badge>}
+                  {plan.highlighted && <Badge variant="primary">Popular</Badge>}
                 </div>
                 <CardDescription>{plan.tagline}</CardDescription>
 
@@ -118,7 +152,7 @@ export function PricingCatalog() {
                   </div>
                   <p className="mt-1 text-xs text-muted">
                     {isFree
-                      ? "Free forever · No payment required"
+                      ? "Free forever"
                       : interval === "year"
                         ? `Billed ${formatUsdFromMinor(plan.yearlyPriceUsdMinor)} / year`
                         : `Billed ${formatUsdFromMinor(plan.monthlyPriceUsdMinor)} / month`}
@@ -156,17 +190,15 @@ export function PricingCatalog() {
         })}
       </div>
 
-      {/* Entitlement comparison table */}
+      {/* Comparison table */}
       <div className="space-y-4">
-        <h2 className="font-display text-2xl font-bold text-foreground">
-          Plan Entitlement Comparison
-        </h2>
+        <h2 className="font-display text-2xl font-bold text-foreground">Compare limits</h2>
         <div className="overflow-x-auto rounded-xl border border-border bg-surface">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead scope="col">Entitlement</TableHead>
-                {PLAN_CATALOG.map((plan) => (
+                <TableHead scope="col">Limit</TableHead>
+                {plans.map((plan) => (
                   <TableHead key={plan.code} scope="col">
                     {plan.name}
                   </TableHead>
@@ -176,32 +208,26 @@ export function PricingCatalog() {
             <TableBody>
               <TableRow>
                 <TableCell className="font-medium">Subjects</TableCell>
-                {PLAN_CATALOG.map((p) => (
+                {plans.map((p) => (
                   <TableCell key={p.code}>{p.limits.subjects}</TableCell>
                 ))}
               </TableRow>
               <TableRow>
                 <TableCell className="font-medium">Documents</TableCell>
-                {PLAN_CATALOG.map((p) => (
+                {plans.map((p) => (
                   <TableCell key={p.code}>{p.limits.documents}</TableCell>
                 ))}
               </TableRow>
               <TableRow>
-                <TableCell className="font-medium">AI Questions</TableCell>
-                {PLAN_CATALOG.map((p) => (
+                <TableCell className="font-medium">Questions</TableCell>
+                {plans.map((p) => (
                   <TableCell key={p.code}>{p.limits.aiQuestionsPerMonth}</TableCell>
                 ))}
               </TableRow>
               <TableRow>
-                <TableCell className="font-medium">Private Storage</TableCell>
-                {PLAN_CATALOG.map((p) => (
+                <TableCell className="font-medium">Storage</TableCell>
+                {plans.map((p) => (
                   <TableCell key={p.code}>{p.limits.storage}</TableCell>
-                ))}
-              </TableRow>
-              <TableRow>
-                <TableCell className="font-medium">Study Tools</TableCell>
-                {PLAN_CATALOG.map((p) => (
-                  <TableCell key={p.code}>{p.limits.studyTools}</TableCell>
                 ))}
               </TableRow>
             </TableBody>

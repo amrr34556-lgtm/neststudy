@@ -12,7 +12,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Select } from "@/components/ui/select";
 import { apiClient, type SubjectOut } from "@/lib/api-client";
 
-const ALLOWED_EXT = [".pdf", ".docx", ".txt", ".md"];
+const ALLOWED_EXT = [".pdf", ".docx", ".pptx", ".txt", ".md"];
 const MAX_BYTES = 25 * 1024 * 1024;
 
 interface QueuedFile {
@@ -190,12 +190,12 @@ export default function UploadDocumentsPage() {
               <p className="mt-3 text-sm font-semibold text-foreground">
                 Drag and drop study files here, or browse from your device
               </p>
-              <p className="mt-1 text-xs text-muted">PDF (text), DOCX, TXT, MD · Max 25 MB</p>
+              <p className="mt-1 text-xs text-muted">PDF (text), DOCX, PPTX, TXT, MD · Max 25 MB</p>
               <input
                 ref={inputRef}
                 type="file"
                 multiple
-                accept=".pdf,.docx,.txt,.md"
+                accept=".pdf,.docx,.pptx,.txt,.md"
                 className="sr-only"
                 onChange={(e) => addFiles(e.target.files)}
               />

@@ -1,4 +1,4 @@
-import { BookOpen } from "lucide-react";
+import Image from "next/image";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 
@@ -19,8 +19,15 @@ export function BrandLogo({
         className
       )}
     >
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm">
-        <BookOpen className="h-5 w-5" aria-hidden="true" />
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border/60 bg-white shadow-sm">
+        <Image
+          src="/images/studynest-logo.jpg"
+          alt="StudyNest logo"
+          width={36}
+          height={36}
+          className="h-9 w-9 object-cover"
+          priority
+        />
       </span>
       <span className="flex flex-col leading-tight">
         <span className="text-base tracking-tight">StudyNest</span>

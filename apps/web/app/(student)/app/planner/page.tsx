@@ -81,12 +81,12 @@ export default function StudyPlannerPage() {
             <CardTitle>Add Study Task</CardTitle>
           </CardHeader>
           <CardContent>
-            <form onSubmit={handleAddTask} className="grid gap-3 sm:grid-cols-4">
+            <form onSubmit={handleAddTask} className="grid gap-3 md:grid-cols-12">
               <Input
                 placeholder="e.g. Review Chapter 5 Organic Reactions"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                className="sm:col-span-2"
+                className="md:col-span-5"
                 required
               />
               <Input
@@ -94,8 +94,9 @@ export default function StudyPlannerPage() {
                 aria-label="Due date"
                 value={dueDate}
                 onChange={(e) => setDueDate(e.target.value)}
+                className="md:col-span-3"
               />
-              <div className="flex gap-2">
+              <div className="md:col-span-2">
                 <Select
                   aria-label="Priority"
                   value={priority}
@@ -105,11 +106,11 @@ export default function StudyPlannerPage() {
                   <option value="medium">Medium</option>
                   <option value="high">High</option>
                 </Select>
-                <Button type="submit" disabled={!accessToken}>
-                  <Plus className="h-4 w-4" aria-hidden="true" />
-                  Add
-                </Button>
               </div>
+              <Button type="submit" className="w-full md:col-span-2" disabled={!accessToken}>
+                <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+                Add
+              </Button>
             </form>
           </CardContent>
         </Card>

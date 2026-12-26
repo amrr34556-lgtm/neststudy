@@ -6,8 +6,6 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { StudentShell } from "@/components/shells/student-shell";
 import { ThemeSwitcher } from "@/components/theme-switcher";
-import { Alert } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
@@ -211,19 +209,12 @@ export default function SettingsPage() {
 
         <Card>
           <CardHeader>
-            <div className="flex items-center justify-between gap-2">
-              <CardTitle>Privacy, Data Export &amp; Security</CardTitle>
-              <Badge variant="default">MVP Auth</Badge>
-            </div>
+            <CardTitle>Privacy, Export &amp; Account</CardTitle>
             <CardDescription>
-              Export your workspace metadata, manage your session, or request account deletion.
+              Export your workspace data, sign out, or request account deletion.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <Alert variant="info" title="Multi-factor authentication (MFA)">
-              MFA enrollment is not yet enabled in MVP. It will be added in a dedicated security
-              release.
-            </Alert>
             <div className="flex flex-wrap gap-3">
               <Button variant="secondary" onClick={handleExportData} disabled={!accessToken || exporting}>
                 <Download className="h-4 w-4" aria-hidden="true" />

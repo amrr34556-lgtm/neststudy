@@ -226,6 +226,30 @@ class GeminiProvider:
             latency_ms=int((time.perf_counter() - t0) * 1000),
         )
 
+    def generate_json(self, prompt: str, *, max_output_tokens: int = 1200) -> str:
+        """Request strict JSON output from Gemini for structured study tools."""
+        url = (
+            f"https://generativelanguage.googleapis.com/v1beta/models/"
+            f"{self.model_identifier}:generateContent"
+        )
+        gen_config: dict[str, object] = {
+            "temperature": 0.2,
+            "maxOutputTokens": max_output_tokens,
+            "responseMimeType": "application/json",
+        }
+        if "gemini-3" in self.model_identifier:
+            gen_config["thinkingConfig"] = {"thinkingLevel": self._thinking_level}
+        payload = {
+            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+            "generationConfig": gen_config,
+        }
+        with httpx.Client(timeout=30.0) as client:
+            resp = client.post(url, params={"key": self._api_key}, json=payload)
+            resp.raise_for_status()
+            data = resp.json()
+        parts = data["candidates"][0]["content"]["parts"]
+        return "".join(str(p.get("text", "")) for p in parts if not p.get("thought"))
+
 
 class ProviderRouter:
     """Executes primary LLM provider with bounded fallback when configured."""
@@ -262,3 +286,13 @@ class ProviderRouter:
                 code="AI_PROVIDER_UNAVAILABLE",
                 message="AI generation provider is temporarily unavailable. Please retry.",
             ) from primary_exc
+
+    def generate_json(self, prompt: str, *, max_output_tokens: int = 1200) -> str | None:
+        """Invoke structured JSON generation if primary/fallback supports it; return None otherwise."""
+        for provider in (self._primary, self._fallback):
+            if isinstance(provider, GeminiProvider):
+                try:
+                    return provider.generate_json(prompt, max_output_tokens=max_output_tokens)
+                except Exception:
+                    continue
+        return None

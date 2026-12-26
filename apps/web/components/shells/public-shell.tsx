@@ -117,9 +117,8 @@ export function PublicShell({ children }: { children: ReactNode }) {
         <div className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-10 sm:px-6 md:flex-row md:items-center md:justify-between lg:px-8">
           <div className="space-y-2">
             <BrandLogo />
-            <p className="max-w-md text-xs text-muted">
-              Private, source-grounded AI study workspace. Your uploaded materials stay private by
-              default and every AI citation maps back to your indexed documents.
+            <p className="max-w-sm text-xs text-muted">
+              Private study workspace with source-cited answers, notes, flashcards, and quizzes.
             </p>
           </div>
 

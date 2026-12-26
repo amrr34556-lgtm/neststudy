@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import json
 import uuid
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, Request, status
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.auth.dependencies import (
@@ -320,6 +323,9 @@ async def send_message(
 
     settings: Settings = request.app.state.settings
     embedder: EmbeddingProvider = request.app.state.embedder
+    recent_user_queries = [
+        m.body_markdown for m in store.messages.get(conversation_id, []) if m.role == "user"
+    ][-3:]
 
     try:
         retrieval = retrieve_scoped_evidence(
@@ -330,6 +336,7 @@ async def send_message(
             profile_key=settings.default_embedding_profile,
             subject_id=conv.subject_id if conv.scope_type == "subject" else None,
             document_ids=conv.document_ids if conv.scope_type == "documents" else None,
+            recent_user_queries=recent_user_queries,
         )
 
         gen = router.generate(
@@ -441,4 +448,59 @@ async def get_citation_source(
         section_path=None if unavailable else cit.section_path,
         quoted_excerpt="[Source was deleted or revoked]" if unavailable else cit.quoted_excerpt,
         source_unavailable=unavailable,
+    )
+
+
+@chat_router.delete("/conversations/{conversation_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_conversation(
+    conversation_id: uuid.UUID,
+    ctx: AuthenticatedContext = Depends(get_authenticated_context),
+    store: ChatStore = Depends(get_chat_store),
+) -> None:
+    conv = store.conversations.get(conversation_id)
+    if conv is None or conv.workspace_id != ctx.personal_workspace.id:
+        raise AppError(status_code=404, code="NOT_FOUND", message="Conversation not found.")
+    del store.conversations[conversation_id]
+    store.messages.pop(conversation_id, None)
+
+
+@chat_router.post("/conversations/{conversation_id}/messages/stream")
+async def stream_message(
+    conversation_id: uuid.UUID,
+    body: SendMessageRequest,
+    request: Request,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    ctx: AuthenticatedContext = Depends(get_authenticated_context),
+    repo: StudyNestRepository = Depends(get_repository),
+    store: ChatStore = Depends(get_chat_store),
+    router: ProviderRouter = Depends(get_provider_router),
+    quotas: QuotaService = Depends(get_quota_service),
+) -> StreamingResponse:
+    """Server-Sent Events (SSE) grounded answer stream with verified final citations."""
+    result = await send_message(
+        conversation_id=conversation_id,
+        body=body,
+        request=request,
+        idempotency_key=idempotency_key,
+        ctx=ctx,
+        repo=repo,
+        store=store,
+        router=router,
+        quotas=quotas,
+    )
+
+    def _event_stream() -> Iterator[str]:
+        words = result.assistant_message.body_markdown.split(" ")
+        chunk_size = 6
+        for i in range(0, len(words), chunk_size):
+            piece = " ".join(words[i : i + chunk_size])
+            if i + chunk_size < len(words):
+                piece += " "
+            yield f"event: delta\ndata: {json.dumps({'text': piece})}\n\n"
+        yield f"event: done\ndata: {result.model_dump_json()}\n\n"
+
+    return StreamingResponse(
+        _event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )

@@ -125,11 +125,6 @@ export default function ProgressPage() {
             </ResponsiveContainer>
           </div>
         </ChartFrame>
-
-        <Alert variant="info" title="Measurement transparency">
-          StudyNest tracks verifiable completions (planner tasks, flashcard reviews, and submitted
-          quiz scores) rather than guessing study duration from idle browser tabs.
-        </Alert>
       </div>
     </StudentShell>
   );

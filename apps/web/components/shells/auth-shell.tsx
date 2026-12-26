@@ -20,33 +20,27 @@ export function AuthShell({
       <aside className="hidden flex-col justify-between bg-brand-deep p-12 text-brand-on-deep lg:flex">
         <BrandLogo className="text-brand-on-deep [&_span]:text-brand-on-deep" />
 
-        <div className="max-w-md space-y-6">
+        <div className="max-w-md space-y-5">
           <h2 className="font-display text-3xl font-bold leading-tight">
-            Study from your own sources with verifiable citations.
+            Study from your own notes with verifiable citations.
           </h2>
-          <p className="text-sm leading-relaxed text-indigo-100/90">
-            Upload lecture notes, textbooks, and study guides into private subject workspaces.
-            Ask questions, build flashcards, and practice quizzes grounded in your material.
-          </p>
           <ul className="space-y-3 text-sm text-indigo-100">
             <li className="flex items-center gap-3">
               <FileCheck2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Private tenant-isolated document library</span>
+              <span>Private document library by subject</span>
             </li>
             <li className="flex items-center gap-3">
               <Quote className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Evidence-backed answers with exact page citations</span>
+              <span>Answers linked to exact pages and excerpts</span>
             </li>
             <li className="flex items-center gap-3">
               <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Explicit abstention when sources lack evidence</span>
+              <span>Flashcards, quizzes, and study planner</span>
             </li>
           </ul>
         </div>
 
-        <p className="text-xs text-indigo-200/80">
-          StudyNest · Indigo &amp; Violet Learning Workspace
-        </p>
+        <p className="text-xs text-indigo-200/80">StudyNest</p>
       </aside>
 
       <div className="flex flex-col justify-between px-4 py-6 sm:px-8">
