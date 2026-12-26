@@ -1,6 +1,6 @@
 "use client";
 
-import { Play, Sparkles } from "lucide-react";
+import { ClipboardCheck, Play } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "@/components/auth-provider";
@@ -125,7 +125,7 @@ export default function QuizBuilderPage() {
               />
               <div className="sm:col-span-2 lg:col-span-4">
                 <Button type="submit" disabled={!accessToken || !docId}>
-                  <Sparkles className="h-4 w-4" aria-hidden="true" />
+                  <ClipboardCheck className="h-4 w-4" aria-hidden="true" />
                   Generate &amp; Start Quiz
                 </Button>
               </div>

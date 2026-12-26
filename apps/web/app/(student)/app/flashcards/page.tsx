@@ -1,6 +1,6 @@
 "use client";
 
-import { Play, Sparkles } from "lucide-react";
+import { Layers, Play, Plus } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
 import { apiClient, type DocumentOut } from "@/lib/api-client";
 
@@ -29,6 +30,7 @@ export default function FlashcardsPage() {
   const [docs, setDocs] = useState<DocumentOut[]>([]);
   const [title, setTitle] = useState("");
   const [docId, setDocId] = useState("");
+  const [manualTitle, setManualTitle] = useState("");
 
   const load = useCallback(async () => {
     if (!accessToken || !workspaceId) return;
@@ -56,40 +58,74 @@ export default function FlashcardsPage() {
     await load();
   }
 
+  async function handleCreateManualDeck() {
+    if (!accessToken || !workspaceId || !manualTitle.trim()) return;
+    await apiClient.request(`/api/v1/workspaces/${workspaceId}/decks`, {
+      method: "POST",
+      accessToken,
+      body: { title: manualTitle.trim() },
+    });
+    setManualTitle("");
+    pushToast({ tone: "success", title: "Manual deck created" });
+    await load();
+  }
+
   return (
     <StudentShell pageTitle="Flashcard Decks" breadcrumb="Workspace / Flashcards">
       <div className="space-y-6">
-        <Card>
-          <CardHeader>
-            <CardTitle>Generate Flashcard Deck from Ready Sources</CardTitle>
-            <CardDescription>Create active-recall cards backed by your indexed materials.</CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-wrap gap-3">
-            <Input
-              placeholder="Deck title"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              className="max-w-xs"
-            />
-            <select
-              aria-label="Select source document"
-              value={docId}
-              onChange={(e) => setDocId(e.target.value)}
-              className="min-h-[44px] rounded-lg border border-border bg-surface px-3 text-sm"
-            >
-              <option value="">Select ready document...</option>
-              {docs.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.title}
-                </option>
-              ))}
-            </select>
-            <Button onClick={handleGenerateDeck} disabled={!accessToken || !docId}>
-              <Sparkles className="h-4 w-4" aria-hidden="true" />
-              Generate Deck
-            </Button>
-          </CardContent>
-        </Card>
+        <div className="grid gap-6 lg:grid-cols-2">
+          <Card>
+            <CardHeader>
+              <CardTitle>Generate Deck from Ready Sources</CardTitle>
+              <CardDescription>Build active-recall cards backed by your indexed materials.</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <Input
+                placeholder="Deck title"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+              />
+              <Select
+                aria-label="Select source document"
+                value={docId}
+                onChange={(e) => setDocId(e.target.value)}
+              >
+                <option value="">Select ready document...</option>
+                {docs.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.title}
+                  </option>
+                ))}
+              </Select>
+              <Button onClick={handleGenerateDeck} disabled={!accessToken || !docId}>
+                <Layers className="h-4 w-4" aria-hidden="true" />
+                Generate Deck
+              </Button>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Create Manual Deck</CardTitle>
+              <CardDescription>Start an empty deck and add your own flashcards.</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <Input
+                placeholder="e.g. Organic Chemistry Functional Groups"
+                value={manualTitle}
+                onChange={(e) => setManualTitle(e.target.value)}
+              />
+              <Button
+                variant="secondary"
+                onClick={handleCreateManualDeck}
+                disabled={!accessToken || !manualTitle.trim()}
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                Create Manual Deck
+              </Button>
+            </CardContent>
+          </Card>
+        </div>
 
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {decks.map((deck) => (

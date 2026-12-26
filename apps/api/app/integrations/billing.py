@@ -164,3 +164,6 @@ class SandboxBillingAdapter:
 
     def list_invoices(self, workspace_id: uuid.UUID) -> list[InvoiceRecord]:
         return list(self._invoices.get(workspace_id, []))
+
+    def list_all_subscriptions(self) -> list[SubscriptionRecord]:
+        return list(self._subscriptions.values())

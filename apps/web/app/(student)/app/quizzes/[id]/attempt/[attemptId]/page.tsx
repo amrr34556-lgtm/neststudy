@@ -4,8 +4,10 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { StudentShell } from "@/components/shells/student-shell";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog } from "@/components/ui/dialog";
 import { apiClient } from "@/lib/api-client";
 
 interface AttemptData {
@@ -27,22 +29,31 @@ export default function QuizAttemptPage() {
   const { accessToken } = useAuth();
   const [attempt, setAttempt] = useState<AttemptData | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!accessToken || !params.attemptId) return;
+    setError(null);
     apiClient
       .request<AttemptData>(`/api/v1/attempts/${params.attemptId}`, { accessToken })
       .then(setAttempt)
-      .catch(() => {});
+      .catch((err: unknown) =>
+        setError(err instanceof Error ? err.message : "Failed to load quiz attempt.")
+      );
   }, [accessToken, params.attemptId]);
 
   async function selectOption(questionId: string, optionId: string) {
     if (!accessToken || !params.attemptId) return;
-    const updated = await apiClient.request<AttemptData>(
-      `/api/v1/attempts/${params.attemptId}/answers/${questionId}`,
-      { method: "PUT", accessToken, body: { option_id: optionId } }
-    );
-    setAttempt(updated);
+    try {
+      const updated = await apiClient.request<AttemptData>(
+        `/api/v1/attempts/${params.attemptId}/answers/${questionId}`,
+        { method: "PUT", accessToken, body: { option_id: optionId } }
+      );
+      setAttempt(updated);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to save answer.");
+    }
   }
 
   async function handleSubmit() {
@@ -53,15 +64,23 @@ export default function QuizAttemptPage() {
         method: "POST",
         accessToken,
       });
+      setConfirmOpen(false);
       router.push(`/app/quizzes/${params.id}/results/${params.attemptId}`);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to submit quiz.");
     } finally {
       setSubmitting(false);
     }
   }
 
+  const unansweredCount =
+    attempt?.questions.filter((q) => !q.selected_option_id).length ?? 0;
+
   return (
     <StudentShell pageTitle="Quiz Attempt" breadcrumb="Workspace / Quizzes / Attempt">
       <div className="mx-auto max-w-3xl space-y-6">
+        {error && <Alert variant="error">{error}</Alert>}
+
         {attempt?.questions.map((q) => (
           <Card key={q.id}>
             <CardHeader>
@@ -93,11 +112,36 @@ export default function QuizAttemptPage() {
 
         {attempt && (
           <div className="flex justify-end">
-            <Button onClick={handleSubmit} disabled={submitting}>
-              {submitting ? "Grading..." : "Submit Quiz for Grading"}
+            <Button onClick={() => setConfirmOpen(true)} disabled={submitting}>
+              Submit Quiz for Grading
             </Button>
           </div>
         )}
+
+        <Dialog
+          open={confirmOpen}
+          onClose={() => setConfirmOpen(false)}
+          title="Submit quiz attempt?"
+          description={
+            unansweredCount > 0
+              ? `You still have ${unansweredCount} unanswered question(s). Submitting grades your attempt permanently.`
+              : "All questions answered. Ready to grade your attempt on the server?"
+          }
+          footer={
+            <>
+              <Button variant="secondary" onClick={() => setConfirmOpen(false)}>
+                Review Answers
+              </Button>
+              <Button onClick={handleSubmit} disabled={submitting}>
+                {submitting ? "Grading..." : "Confirm Submit"}
+              </Button>
+            </>
+          }
+        >
+          <p className="text-sm text-muted">
+            Explanations and source citations will appear immediately after grading.
+          </p>
+        </Dialog>
       </div>
     </StudentShell>
   );

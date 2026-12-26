@@ -1,6 +1,6 @@
 "use client";
 
-import { Archive, FolderOpen, Plus, Search, Trash2 } from "lucide-react";
+import { Archive, FolderOpen, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "@/components/auth-provider";
@@ -23,6 +23,7 @@ export default function SubjectsPage() {
 
   const [subjects, setSubjects] = useState<SubjectOut[]>([]);
   const [search, setSearch] = useState("");
+  const [sortBy, setSortBy] = useState("updated_desc");
   const [includeArchived, setIncludeArchived] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -33,6 +34,9 @@ export default function SubjectsPage() {
   const [newColor, setNewColor] = useState<SubjectOut["color_key"]>("indigo");
   const [submitting, setSubmitting] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<SubjectOut | null>(null);
+  const [editTarget, setEditTarget] = useState<SubjectOut | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editDesc, setEditDesc] = useState("");
 
   const loadSubjects = useCallback(async () => {
     if (!accessToken || !workspaceId) return;
@@ -42,6 +46,7 @@ export default function SubjectsPage() {
       const res = await apiClient.listSubjects(accessToken, workspaceId, {
         search: search.trim() || undefined,
         include_archived: includeArchived,
+        sort_by: sortBy,
       });
       setSubjects(res.items);
     } catch (err: unknown) {
@@ -49,7 +54,7 @@ export default function SubjectsPage() {
     } finally {
       setLoading(false);
     }
-  }, [accessToken, workspaceId, search, includeArchived]);
+  }, [accessToken, workspaceId, search, includeArchived, sortBy]);
 
   useEffect(() => {
     void loadSubjects();
@@ -136,6 +141,17 @@ export default function SubjectsPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
+            <div className="w-40">
+              <Select
+                aria-label="Sort subjects"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value)}
+              >
+                <option value="updated_desc">Recently updated</option>
+                <option value="created_desc">Newest first</option>
+                <option value="name_asc">Name (A–Z)</option>
+              </Select>
+            </div>
             <label className="inline-flex items-center gap-2 text-xs font-medium text-muted">
               <input
                 type="checkbox"
@@ -196,6 +212,18 @@ export default function SubjectsPage() {
                 <CardContent className="mt-auto flex items-center justify-between gap-2 pt-2">
                   <Badge variant="default">{subject.document_count} docs</Badge>
                   <div className="flex items-center gap-1">
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={`Edit ${subject.name}`}
+                      onClick={() => {
+                        setEditTarget(subject);
+                        setEditName(subject.name);
+                        setEditDesc(subject.description ?? "");
+                      }}
+                    >
+                      <Pencil className="h-4 w-4" aria-hidden="true" />
+                    </Button>
                     <Button
                       variant="ghost"
                       size="icon"
@@ -275,6 +303,49 @@ export default function SubjectsPage() {
               </Button>
             </div>
           </form>
+        </Dialog>
+
+        <Dialog
+          open={Boolean(editTarget)}
+          onClose={() => setEditTarget(null)}
+          title="Edit Subject"
+          description="Update subject name or description."
+          footer={
+            <>
+              <Button variant="secondary" onClick={() => setEditTarget(null)}>
+                Cancel
+              </Button>
+              <Button
+                disabled={!editName.trim()}
+                onClick={async () => {
+                  if (!accessToken || !workspaceId || !editTarget) return;
+                  await apiClient.updateSubject(accessToken, workspaceId, editTarget.id, {
+                    name: editName.trim(),
+                    description: editDesc.trim(),
+                  });
+                  setEditTarget(null);
+                  pushToast({ tone: "success", title: "Subject updated" });
+                  await loadSubjects();
+                }}
+              >
+                Save Changes
+              </Button>
+            </>
+          }
+        >
+          <div className="space-y-3">
+            <Input
+              aria-label="Edit subject name"
+              value={editName}
+              onChange={(e) => setEditName(e.target.value)}
+            />
+            <Input
+              aria-label="Edit subject description"
+              placeholder="Description (optional)"
+              value={editDesc}
+              onChange={(e) => setEditDesc(e.target.value)}
+            />
+          </div>
         </Dialog>
 
         <Dialog

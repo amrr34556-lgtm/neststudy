@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useState, type FormEvent } from "react";
 import { AuthShell } from "@/components/shells/auth-shell";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -11,13 +12,31 @@ import { apiClient, ApiClientError } from "@/lib/api-client";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
 
 export default function ResetPasswordPage() {
+  const router = useRouter();
+  const [mode, setMode] = useState<"request" | "redeem">("request");
   const [email, setEmail] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fieldError, setFieldError] = useState<string | null>(null);
 
-  async function handleSubmit(e: FormEvent) {
+  useEffect(() => {
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return;
+    if (typeof window !== "undefined" && window.location.hash.includes("type=recovery")) {
+      setMode("redeem");
+    }
+    const { data: sub } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "PASSWORD_RECOVERY") {
+        setMode("redeem");
+      }
+    });
+    return () => sub.subscription.unsubscribe();
+  }, []);
+
+  async function handleRequestReset(e: FormEvent) {
     e.preventDefault();
     setError(null);
     setNotice(null);
@@ -30,7 +49,6 @@ export default function ResetPasswordPage() {
 
     setSubmitting(true);
     try {
-      // Rate-limited API check (never enumerates whether email exists)
       const res = await apiClient.requestPasswordReset(email.trim());
       const supabase = getSupabaseBrowserClient();
       if (supabase) {
@@ -52,42 +70,114 @@ export default function ResetPasswordPage() {
     }
   }
 
+  async function handleRedeemPassword(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setFieldError(null);
+    if (newPassword.length < 8) {
+      setFieldError("New password must be at least 8 characters.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setFieldError("Passwords do not match.");
+      return;
+    }
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) {
+      setError("Supabase Auth is not configured in this environment.");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const { error: updateErr } = await supabase.auth.updateUser({ password: newPassword });
+      if (updateErr) {
+        setError("Your recovery link may have expired. Request a new password reset link.");
+        return;
+      }
+      setNotice("Password updated successfully. Redirecting to sign in...");
+      setTimeout(() => router.push("/login"), 1200);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   return (
     <AuthShell
-      title="Reset your password"
-      subtitle="Enter your email address to receive a secure password recovery link."
+      title={mode === "redeem" ? "Set a new password" : "Reset your password"}
+      subtitle={
+        mode === "redeem"
+          ? "Choose a strong new password for your StudyNest account."
+          : "Enter your email address to receive a secure password recovery link."
+      }
     >
-      <form onSubmit={handleSubmit} noValidate className="space-y-4">
-        {error && <Alert variant="error">{error}</Alert>}
-        {notice && <Alert variant="success">{notice}</Alert>}
+      {mode === "redeem" ? (
+        <form onSubmit={handleRedeemPassword} noValidate className="space-y-4">
+          {error && <Alert variant="error">{error}</Alert>}
+          {notice && <Alert variant="success">{notice}</Alert>}
+          <div>
+            <label htmlFor="new-pw" className="mb-1.5 block text-xs font-medium text-foreground">
+              New password (minimum 8 characters)
+            </label>
+            <Input
+              id="new-pw"
+              type="password"
+              autoComplete="new-password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              hasError={Boolean(fieldError)}
+            />
+          </div>
+          <div>
+            <label htmlFor="confirm-pw" className="mb-1.5 block text-xs font-medium text-foreground">
+              Confirm new password
+            </label>
+            <Input
+              id="confirm-pw"
+              type="password"
+              autoComplete="new-password"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              hasError={Boolean(fieldError)}
+            />
+            <FormError message={fieldError} />
+          </div>
+          <Button type="submit" className="w-full" disabled={submitting}>
+            {submitting ? "Updating password..." : "Update Password"}
+          </Button>
+        </form>
+      ) : (
+        <form onSubmit={handleRequestReset} noValidate className="space-y-4">
+          {error && <Alert variant="error">{error}</Alert>}
+          {notice && <Alert variant="success">{notice}</Alert>}
 
-        <div>
-          <label htmlFor="reset-email" className="mb-1.5 block text-xs font-medium text-foreground">
-            Email address
-          </label>
-          <Input
-            id="reset-email"
-            type="email"
-            autoComplete="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            hasError={Boolean(fieldError)}
-            placeholder="you@university.edu"
-          />
-          <FormError message={fieldError} />
-        </div>
+          <div>
+            <label htmlFor="reset-email" className="mb-1.5 block text-xs font-medium text-foreground">
+              Email address
+            </label>
+            <Input
+              id="reset-email"
+              type="email"
+              autoComplete="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              hasError={Boolean(fieldError)}
+              placeholder="you@university.edu"
+            />
+            <FormError message={fieldError} />
+          </div>
 
-        <Button type="submit" className="w-full" disabled={submitting}>
-          {submitting ? "Sending link..." : "Send Reset Link"}
-        </Button>
+          <Button type="submit" className="w-full" disabled={submitting}>
+            {submitting ? "Sending link..." : "Send Reset Link"}
+          </Button>
 
-        <p className="text-center text-xs text-muted">
-          Remembered your password?{" "}
-          <Link href="/login" className="font-semibold text-primary hover:underline">
-            Back to Sign In
-          </Link>
-        </p>
-      </form>
+          <p className="text-center text-xs text-muted">
+            Remembered your password?{" "}
+            <Link href="/login" className="font-semibold text-primary hover:underline">
+              Back to Sign In
+            </Link>
+          </p>
+        </form>
+      )}
     </AuthShell>
   );
 }

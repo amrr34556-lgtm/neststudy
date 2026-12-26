@@ -1,7 +1,8 @@
 "use client";
 
+import { Download, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { StudentShell } from "@/components/shells/student-shell";
 import { ThemeSwitcher } from "@/components/theme-switcher";
@@ -9,6 +10,7 @@ import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
@@ -19,15 +21,22 @@ export default function SettingsPage() {
   const { accessToken, email, me, refreshMe, signOut } = useAuth();
   const { pushToast } = useToast();
 
-  const [displayName, setDisplayName] = useState(me?.profile.display_name ?? "");
-  const [timezone, setTimezone] = useState(me?.profile.timezone ?? "UTC");
-  const [learningLevel, setLearningLevel] = useState<PreferencesOut["learning_level"]>(
-    me?.preferences.learning_level ?? "university"
-  );
-  const [responseStyle, setResponseStyle] = useState<PreferencesOut["response_style"]>(
-    me?.preferences.response_style ?? "balanced"
-  );
+  const [displayName, setDisplayName] = useState("");
+  const [timezone, setTimezone] = useState("UTC");
+  const [learningLevel, setLearningLevel] = useState<PreferencesOut["learning_level"]>("university");
+  const [responseStyle, setResponseStyle] = useState<PreferencesOut["response_style"]>("balanced");
   const [saving, setSaving] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState("");
+
+  useEffect(() => {
+    if (!me) return;
+    setDisplayName(me.profile.display_name);
+    setTimezone(me.profile.timezone);
+    setLearningLevel(me.preferences.learning_level);
+    setResponseStyle(me.preferences.response_style);
+  }, [me]);
 
   async function handleSave(e: FormEvent) {
     e.preventDefault();
@@ -61,6 +70,56 @@ export default function SettingsPage() {
       });
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleExportData() {
+    if (!accessToken) return;
+    setExporting(true);
+    try {
+      const data = await apiClient.request<Record<string, unknown>>("/api/v1/account/export", {
+        method: "POST",
+        accessToken,
+      });
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "studynest-workspace-export.json";
+      a.click();
+      URL.revokeObjectURL(url);
+      pushToast({ tone: "success", title: "Workspace data exported" });
+    } catch (err: unknown) {
+      pushToast({
+        tone: "error",
+        title: "Export failed",
+        description: err instanceof Error ? err.message : "Could not export workspace data.",
+      });
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  async function handleRequestDeletion() {
+    if (!accessToken || deleteConfirmText !== "DELETE") return;
+    try {
+      const res = await apiClient.request<{ notice: string }>("/api/v1/account/deletion", {
+        method: "POST",
+        accessToken,
+      });
+      setDeleteOpen(false);
+      setDeleteConfirmText("");
+      pushToast({
+        tone: "info",
+        title: "Account deletion requested",
+        description: res.notice,
+      });
+    } catch (err: unknown) {
+      pushToast({
+        tone: "error",
+        title: "Deletion request failed",
+        description: err instanceof Error ? err.message : "Could not submit deletion request.",
+      });
     }
   }
 
@@ -132,7 +191,7 @@ export default function SettingsPage() {
               </div>
 
               <div className="sm:col-span-2 flex justify-end pt-2">
-                <Button type="submit" disabled={saving}>
+                <Button type="submit" disabled={saving || !accessToken}>
                   {saving ? "Saving..." : "Save Changes"}
                 </Button>
               </div>
@@ -153,29 +212,71 @@ export default function SettingsPage() {
         <Card>
           <CardHeader>
             <div className="flex items-center justify-between gap-2">
-              <CardTitle>Security &amp; Session</CardTitle>
+              <CardTitle>Privacy, Data Export &amp; Security</CardTitle>
               <Badge variant="default">MVP Auth</Badge>
             </div>
             <CardDescription>
-              Manage active authentication session and account security controls.
+              Export your workspace metadata, manage your session, or request account deletion.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <Alert variant="info" title="Multi-factor authentication (MFA)">
-              MFA enrollment is not yet enabled in MVP. Do not expect simulated MFA prompts; it
-              will be added in a dedicated security release.
+              MFA enrollment is not yet enabled in MVP. It will be added in a dedicated security
+              release.
             </Alert>
-            <Button
-              variant="secondary"
-              onClick={async () => {
-                await signOut();
-                router.push("/login");
-              }}
-            >
-              Sign Out
-            </Button>
+            <div className="flex flex-wrap gap-3">
+              <Button variant="secondary" onClick={handleExportData} disabled={!accessToken || exporting}>
+                <Download className="h-4 w-4" aria-hidden="true" />
+                {exporting ? "Exporting..." : "Export Workspace JSON"}
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={async () => {
+                  await signOut();
+                  router.push("/login");
+                }}
+              >
+                Sign Out
+              </Button>
+              <Button
+                variant="destructive"
+                onClick={() => setDeleteOpen(true)}
+                disabled={!accessToken}
+              >
+                <Trash2 className="h-4 w-4" aria-hidden="true" />
+                Request Account Deletion
+              </Button>
+            </div>
           </CardContent>
         </Card>
+
+        <Dialog
+          open={deleteOpen}
+          onClose={() => setDeleteOpen(false)}
+          title="Request permanent account deletion"
+          description="Type DELETE to confirm. Your documents, chunks, embeddings, notes, flashcards, and quizzes will be queued for purge. Minimal billing audit records are retained per policy."
+          footer={
+            <>
+              <Button variant="secondary" onClick={() => setDeleteOpen(false)}>
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                disabled={deleteConfirmText !== "DELETE"}
+                onClick={handleRequestDeletion}
+              >
+                Confirm Deletion Request
+              </Button>
+            </>
+          }
+        >
+          <Input
+            aria-label="Type DELETE to confirm"
+            placeholder="Type DELETE"
+            value={deleteConfirmText}
+            onChange={(e) => setDeleteConfirmText(e.target.value)}
+          />
+        </Dialog>
       </div>
     </StudentShell>
   );

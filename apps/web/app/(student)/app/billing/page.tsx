@@ -7,6 +7,15 @@ import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { useToast } from "@/components/ui/toast";
 import { apiClient } from "@/lib/api-client";
 
@@ -24,6 +33,14 @@ interface UsageBucket {
   limit: number;
 }
 
+interface InvoiceItem {
+  id: string;
+  currency: string;
+  amount_minor: number;
+  status: string;
+  issued_at: string;
+}
+
 export default function BillingPage() {
   const { accessToken, me } = useAuth();
   const { pushToast } = useToast();
@@ -31,10 +48,11 @@ export default function BillingPage() {
 
   const [sub, setSub] = useState<SubscriptionData | null>(null);
   const [buckets, setBuckets] = useState<UsageBucket[]>([]);
+  const [invoices, setInvoices] = useState<InvoiceItem[]>([]);
 
   const load = useCallback(async () => {
     if (!accessToken || !workspaceId) return;
-    const [subRes, usageRes] = await Promise.all([
+    const [subRes, usageRes, invRes] = await Promise.all([
       apiClient.request<SubscriptionData>(`/api/v1/workspaces/${workspaceId}/billing/subscription`, {
         accessToken,
       }),
@@ -42,9 +60,13 @@ export default function BillingPage() {
         `/api/v1/workspaces/${workspaceId}/billing/usage`,
         { accessToken }
       ),
+      apiClient.request<InvoiceItem[]>(`/api/v1/workspaces/${workspaceId}/billing/invoices`, {
+        accessToken,
+      }),
     ]);
     setSub(subRes);
     setBuckets(usageRes.buckets);
+    setInvoices(invRes);
   }, [accessToken, workspaceId]);
 
   useEffect(() => {
@@ -65,6 +87,19 @@ export default function BillingPage() {
       tone: "info",
       title: "Sandbox checkout created",
       description: `Status: ${res.status}. Entitlements activate only after verified webhook delivery.`,
+    });
+  }
+
+  async function openBillingPortal() {
+    if (!accessToken || !workspaceId) return;
+    const res = await apiClient.request<{ portal_url: string; provider: string }>(
+      `/api/v1/workspaces/${workspaceId}/billing/portal`,
+      { method: "POST", accessToken }
+    );
+    pushToast({
+      tone: "info",
+      title: "Sandbox billing portal",
+      description: `Provider: ${res.provider} (${res.portal_url})`,
     });
   }
 
@@ -100,6 +135,9 @@ export default function BillingPage() {
             >
               Upgrade to Pro (Yearly Sandbox)
             </Button>
+            <Button variant="ghost" onClick={openBillingPortal} disabled={!accessToken}>
+              Manage Billing Portal
+            </Button>
           </CardContent>
         </Card>
 
@@ -123,11 +161,50 @@ export default function BillingPage() {
                   <div className="h-2 w-full overflow-hidden rounded-full bg-selected">
                     <div
                       className="h-full bg-primary"
-                      style={{ width: `${Math.min(100, Math.round((b.consumed / Math.max(1, b.limit)) * 100))}%` }}
+                      style={{
+                        width: `${Math.min(100, Math.round((b.consumed / Math.max(1, b.limit)) * 100))}%`,
+                      }}
                     />
                   </div>
                 </div>
               ))
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Invoices</CardTitle>
+            <CardDescription>Verified billing receipts mirrored from the payment provider.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {invoices.length === 0 ? (
+              <p className="text-sm text-muted">No invoices recorded for this workspace.</p>
+            ) : (
+              <TableContainer>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Invoice ID</TableHead>
+                      <TableHead>Amount</TableHead>
+                      <TableHead>Status</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {invoices.map((inv) => (
+                      <TableRow key={inv.id}>
+                        <TableCell className="font-mono text-xs">{inv.id}</TableCell>
+                        <TableCell>
+                          {inv.currency} {(inv.amount_minor / 100).toFixed(2)}
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant="success">{inv.status}</Badge>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
             )}
           </CardContent>
         </Card>

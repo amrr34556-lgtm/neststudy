@@ -1,4 +1,4 @@
-import { ShieldCheck, Sparkles, FileCheck2 } from "lucide-react";
+import { ShieldCheck, Quote, FileCheck2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { BrandLogo } from "@/components/brand-logo";
 import { ThemeSwitcher } from "@/components/theme-switcher";
@@ -34,7 +34,7 @@ export function AuthShell({
               <span>Private tenant-isolated document library</span>
             </li>
             <li className="flex items-center gap-3">
-              <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <Quote className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>Evidence-backed answers with exact page citations</span>
             </li>
             <li className="flex items-center gap-3">

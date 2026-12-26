@@ -18,6 +18,7 @@ from app.auth.dependencies import (
 )
 from app.core.errors import AppError
 from app.db.repository import StudyNestRepository
+from app.rag.providers import EvidenceChunk, GenerationRequest, ProviderRouter
 
 study_tools_router = APIRouter(tags=["study-tools"])
 
@@ -374,14 +375,42 @@ async def create_note(
 async def generate_summary(
     workspace_id: uuid.UUID,
     body: GenerateSummaryRequest,
+    request: Request,
     ctx: AuthenticatedContext = Depends(get_authenticated_context),
     repo: StudyNestRepository = Depends(get_repository),
     store: StudyToolsStore = Depends(get_study_store),
 ) -> NoteOut:
     assert_workspace_access(repo, workspace_id, ctx.claims.user_id)
     chunks = _load_ready_chunks_for_docs(repo, workspace_id, body.document_ids)
-    bullets = [f"- **{title}**: {text[:220].strip()}..." for _doc_id, title, text in chunks[:5]]
-    markdown = "## Source-Grounded Summary\n\n" + "\n".join(bullets)
+    router: ProviderRouter | None = getattr(request.app.state, "provider_router", None)
+    if router is not None:
+        ev = [
+            EvidenceChunk(
+                evidence_id=f"S{idx}",
+                document_id=str(doc_id),
+                document_title=title,
+                revision_id="active",
+                chunk_id=f"c{idx}",
+                page_no=idx,
+                section_path=f"Excerpt {idx}",
+                text=text,
+                score=1.0,
+            )
+            for idx, (doc_id, title, text) in enumerate(chunks[:6], start=1)
+        ]
+        gen = router.generate(
+            GenerationRequest(
+                question=(
+                    f"Create a clear, structured Markdown study summary titled '{body.title.strip()}' "
+                    "using only the provided sources with [S#] citations."
+                ),
+                evidence=ev,
+            )
+        )
+        markdown = gen.answer_markdown
+    else:
+        bullets = [f"- **{title}**: {text[:220].strip()}..." for _doc_id, title, text in chunks[:5]]
+        markdown = "## Source-Grounded Summary\n\n" + "\n".join(bullets)
     note = NoteRecord(
         id=uuid.uuid4(),
         workspace_id=workspace_id,

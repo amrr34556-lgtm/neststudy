@@ -12,17 +12,33 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { apiClient, type DocumentOut } from "@/lib/api-client";
 
+interface ExtractedChunk {
+  chunk_no: number;
+  page_start: number | null;
+  section_path: string | null;
+  text_content: string;
+}
+
 export default function DocumentWorkspacePage() {
   const params = useParams<{ id: string }>();
   const { accessToken } = useAuth();
   const [doc, setDoc] = useState<DocumentOut | null>(null);
+  const [chunks, setChunks] = useState<ExtractedChunk[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!accessToken || !params.id) return;
-    apiClient
-      .request<DocumentOut>(`/api/v1/documents/${params.id}`, { accessToken })
-      .then(setDoc)
+    setError(null);
+    Promise.all([
+      apiClient.request<DocumentOut>(`/api/v1/documents/${params.id}`, { accessToken }),
+      apiClient.request<{ chunks: ExtractedChunk[] }>(`/api/v1/documents/${params.id}/text`, {
+        accessToken,
+      }),
+    ])
+      .then(([docRes, textRes]) => {
+        setDoc(docRes);
+        setChunks(textRes.chunks);
+      })
       .catch((err: unknown) =>
         setError(err instanceof Error ? err.message : "Document not found.")
       );
@@ -76,11 +92,26 @@ export default function DocumentWorkspacePage() {
                 {doc.file_bytes ? `${(doc.file_bytes / 1024).toFixed(1)} KB` : "N/A"}
               </CardDescription>
             </CardHeader>
-            <CardContent>
-              <Alert variant="info" title="Private tenant-isolated document">
-                Source previews use short-lived signed URLs authorized exclusively for your active
-                workspace session.
-              </Alert>
+            <CardContent className="space-y-3">
+              {chunks.length === 0 ? (
+                <Alert variant="info" title="No extracted text preview available">
+                  Use &quot;Open Signed Source&quot; to download the original file or wait until
+                  indexing reaches Ready state.
+                </Alert>
+              ) : (
+                chunks.map((c) => (
+                  <div
+                    key={c.chunk_no}
+                    className="rounded-xl border border-border bg-background p-4 text-sm"
+                  >
+                    <p className="mb-1 text-xs font-semibold uppercase text-primary">
+                      {c.section_path ?? `Chunk ${c.chunk_no + 1}`}
+                      {c.page_start ? ` · Page ${c.page_start}` : ""}
+                    </p>
+                    <p className="leading-relaxed text-foreground">{c.text_content}</p>
+                  </div>
+                ))
+              )}
             </CardContent>
           </Card>
         )}

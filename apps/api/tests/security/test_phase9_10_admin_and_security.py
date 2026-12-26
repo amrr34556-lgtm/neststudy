@@ -40,6 +40,8 @@ def test_admin_rbac_audit_metadata_only_and_security_headers() -> None:
             app_env="test",
             supabase_url="https://example.supabase.co",
             default_embedding_profile="e002_test",
+            ai_primary_provider="mock",
+            ai_fallback_provider="none",
         ),
         jwt_hs256_secret=TEST_SECRET,
         repository=repo,
@@ -127,6 +129,8 @@ def test_quota_cap_enforced_at_25_free_ai_questions() -> None:
             app_env="test",
             supabase_url="https://example.supabase.co",
             default_embedding_profile="e002_test",
+            ai_primary_provider="mock",
+            ai_fallback_provider="none",
         ),
         jwt_hs256_secret=TEST_SECRET,
     )

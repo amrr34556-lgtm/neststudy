@@ -48,10 +48,13 @@ class Settings(BaseSettings):
     # AI Providers (server-only)
     openai_api_key: str | None = None
     gemini_api_key: str | None = None
-    ai_primary_provider: Literal["openai", "gemini", "mock"] = "openai"
-    ai_fallback_provider: Literal["openai", "gemini", "none"] = "gemini"
-    ai_allowed_models: str = "gpt-4o-mini,gemini-2.0-flash"
-    default_embedding_profile: str = "e001"
+    ai_primary_provider: Literal["openai", "gemini", "mock"] = "gemini"
+    ai_fallback_provider: Literal["openai", "gemini", "none"] = "none"
+    ai_allowed_models: str = "gemini-3-flash-preview,gemini-3.5-flash-lite,gemini-3.1-flash-lite,gpt-4o-mini"
+    gemini_model: str = "gemini-3-flash-preview"
+    gemini_thinking_level: Literal["MINIMAL", "LOW", "MEDIUM", "HIGH"] = "MEDIUM"
+    gemini_thinking_budget: int = Field(default=2048, ge=0, le=24576)
+    default_embedding_profile: str = "e002_gemini"
     ai_monthly_cost_cap_usd: float = Field(default=50.0, ge=0.0)
 
     # Billing (server-only)

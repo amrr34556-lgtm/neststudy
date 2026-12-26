@@ -165,10 +165,18 @@ class OpenAIProvider:
 class GeminiProvider:
     """Google Gemini generateContent HTTP adapter (server-only)."""
 
-    def __init__(self, api_key: str, model_identifier: str = "gemini-2.0-flash") -> None:
+    def __init__(
+        self,
+        api_key: str,
+        model_identifier: str = "gemini-3-flash-preview",
+        thinking_level: str = "MEDIUM",
+        thinking_budget: int = 2048,
+    ) -> None:
         self.name = "gemini"
         self.model_identifier = model_identifier
         self._api_key = api_key
+        self._thinking_level = thinking_level
+        self._thinking_budget = thinking_budget
 
     def generate(self, req: GenerationRequest) -> GenerationResult:
         t0 = time.perf_counter()
@@ -180,6 +188,15 @@ class GeminiProvider:
             f"https://generativelanguage.googleapis.com/v1beta/models/"
             f"{self.model_identifier}:generateContent"
         )
+        gen_config: dict[str, object] = {
+            "temperature": 0.2,
+            "maxOutputTokens": req.max_output_tokens,
+        }
+        if "gemini-3" in self.model_identifier:
+            gen_config["thinkingConfig"] = {"thinkingLevel": self._thinking_level}
+        elif self._thinking_budget > 0 and "2.5" in self.model_identifier:
+            gen_config["thinkingConfig"] = {"thinkingBudget": self._thinking_budget}
+
         payload = {
             "system_instruction": {"parts": [{"text": SYSTEM_GROUNDED_INSTRUCTIONS}]},
             "contents": [
@@ -188,14 +205,15 @@ class GeminiProvider:
                     "parts": [{"text": f"Sources:\n{context_block}\n\nQuestion:\n{req.question}"}],
                 }
             ],
-            "generationConfig": {"temperature": 0.2, "maxOutputTokens": req.max_output_tokens},
+            "generationConfig": gen_config,
         }
         with httpx.Client(timeout=30.0) as client:
             resp = client.post(url, params={"key": self._api_key}, json=payload)
             resp.raise_for_status()
             data = resp.json()
 
-        content = str(data["candidates"][0]["content"]["parts"][0]["text"])
+        parts = data["candidates"][0]["content"]["parts"]
+        content = "".join(str(p.get("text", "")) for p in parts if not p.get("thought"))
         meta = data.get("usageMetadata", {})
         cited = sorted(set(re.findall(r"\[(S\d+)\]", content)))
         return GenerationResult(

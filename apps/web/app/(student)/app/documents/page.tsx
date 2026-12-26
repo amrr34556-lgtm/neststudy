@@ -159,7 +159,11 @@ export default function DocumentLibraryPage() {
               <TableBody>
                 {docs.map((doc) => (
                   <TableRow key={doc.id}>
-                    <TableCell className="font-medium">{doc.title}</TableCell>
+                    <TableCell className="font-medium">
+                      <Link href={`/app/documents/${doc.id}`} className="hover:text-primary hover:underline">
+                        {doc.title}
+                      </Link>
+                    </TableCell>
                     <TableCell>
                       <Badge
                         variant={

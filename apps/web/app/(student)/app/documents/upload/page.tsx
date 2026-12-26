@@ -33,6 +33,13 @@ export default function UploadDocumentsPage() {
   const [uploadingAll, setUploadingAll] = useState(false);
 
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      const preselected = new URLSearchParams(window.location.search).get("subjectId");
+      if (preselected) setSelectedSubjectId(preselected);
+    }
+  }, []);
+
+  useEffect(() => {
     if (!accessToken || !workspaceId) return;
     apiClient
       .listSubjects(accessToken, workspaceId)

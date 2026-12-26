@@ -49,6 +49,7 @@ export default function AiChatPage() {
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [activeCitation, setActiveCitation] = useState<Citation | null>(null);
+  const [mobileTab, setMobileTab] = useState<"chat" | "sources" | "citations">("chat");
   const [prompt, setPrompt] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -161,9 +162,26 @@ export default function AiChatPage() {
 
   return (
     <StudentShell pageTitle="AI Document Chat" breadcrumb="Workspace / AI Chat">
+      <div className="mb-4 flex gap-1 rounded-xl border border-border bg-surface p-1 lg:hidden" role="tablist" aria-label="Chat workspace panels">
+        {(["chat", "sources", "citations"] as const).map((tab) => (
+          <button
+            key={tab}
+            type="button"
+            role="tab"
+            aria-selected={mobileTab === tab}
+            onClick={() => setMobileTab(tab)}
+            className={`flex-1 rounded-lg py-2 text-xs font-semibold capitalize ${
+              mobileTab === tab ? "bg-selected text-foreground" : "text-muted"
+            }`}
+          >
+            {tab}
+          </button>
+        ))}
+      </div>
+
       <div className="grid gap-6 lg:grid-cols-12">
         {/* Left: Sources & Threads */}
-        <Card className="lg:col-span-3">
+        <Card className={`lg:col-span-3 ${mobileTab === "sources" ? "block" : "hidden lg:block"}`}>
           <CardHeader className="flex flex-row items-center justify-between gap-2">
             <CardTitle className="text-base">Sources &amp; Threads</CardTitle>
             <Button size="icon" variant="secondary" aria-label="New chat" onClick={handleNewChat} disabled={!accessToken}>
@@ -217,7 +235,7 @@ export default function AiChatPage() {
         </Card>
 
         {/* Center: Conversation */}
-        <Card className="flex min-h-[520px] flex-col lg:col-span-6">
+        <Card className={`min-h-[520px] flex-col lg:col-span-6 ${mobileTab === "chat" ? "flex" : "hidden lg:flex"}`}>
           <CardHeader className="border-b border-border">
             <div className="flex items-center justify-between">
               <CardTitle className="text-base">Source-Grounded Chat</CardTitle>
@@ -266,6 +284,7 @@ export default function AiChatPage() {
                           variant="ghost"
                           size="icon"
                           aria-label="Mark answer helpful"
+                          className={m.feedback_vote === "up" ? "bg-selected text-primary" : undefined}
                           onClick={() => handleFeedback(m.id, "up")}
                         >
                           <ThumbsUp className="h-3.5 w-3.5" aria-hidden="true" />
@@ -274,6 +293,7 @@ export default function AiChatPage() {
                           variant="ghost"
                           size="icon"
                           aria-label="Mark answer unhelpful"
+                          className={m.feedback_vote === "down" ? "bg-selected text-status-error-fg" : undefined}
                           onClick={() => handleFeedback(m.id, "down")}
                         >
                           <ThumbsDown className="h-3.5 w-3.5" aria-hidden="true" />
@@ -302,7 +322,7 @@ export default function AiChatPage() {
         </Card>
 
         {/* Right: Citation Evidence Panel */}
-        <Card className="lg:col-span-3">
+        <Card className={`lg:col-span-3 ${mobileTab === "citations" ? "block" : "hidden lg:block"}`}>
           <CardHeader>
             <CardTitle className="text-base">Citation Evidence</CardTitle>
           </CardHeader>

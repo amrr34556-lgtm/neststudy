@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { AdminShell } from "@/components/shells/admin-shell";
 import { Alert } from "@/components/ui/alert";
@@ -8,6 +8,15 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { apiClient } from "@/lib/api-client";
 
 interface AdminSettingsData {
@@ -20,25 +29,41 @@ interface AdminSettingsData {
   cost_estimate_disclaimer: string;
 }
 
+interface AuditEntry {
+  id: string;
+  action: string;
+  resource_type: string;
+  reason: string | null;
+  result: string;
+  created_at: string;
+}
+
 export default function AdminAiUsagePage() {
   const { accessToken } = useAuth();
   const [settings, setSettings] = useState<AdminSettingsData | null>(null);
+  const [auditLogs, setAuditLogs] = useState<AuditEntry[]>([]);
   const [cap, setCap] = useState("50");
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const load = useCallback(async () => {
     if (!accessToken) return;
-    apiClient
-      .request<AdminSettingsData>("/api/v1/admin/settings", { accessToken })
-      .then((res) => {
-        setSettings(res);
-        setCap(String(res.ai_monthly_cost_cap_usd));
-      })
-      .catch((err: unknown) =>
-        setError(err instanceof Error ? err.message : "Admin privileges required.")
-      );
+    try {
+      const [sRes, aRes] = await Promise.all([
+        apiClient.request<AdminSettingsData>("/api/v1/admin/settings", { accessToken }),
+        apiClient.request<AuditEntry[]>("/api/v1/admin/audit?limit=25", { accessToken }),
+      ]);
+      setSettings(sRes);
+      setCap(String(sRes.ai_monthly_cost_cap_usd));
+      setAuditLogs(aRes);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Admin privileges required.");
+    }
   }, [accessToken]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   async function handleSave(e: FormEvent) {
     e.preventDefault();
@@ -48,11 +73,8 @@ export default function AdminAiUsagePage() {
       accessToken,
       body: { ai_monthly_cost_cap_usd: Number(cap), reason: reason.trim() },
     });
-    const refreshed = await apiClient.request<AdminSettingsData>("/api/v1/admin/settings", {
-      accessToken,
-    });
-    setSettings(refreshed);
     setReason("");
+    await load();
   }
 
   return (
@@ -68,8 +90,8 @@ export default function AdminAiUsagePage() {
           <CardHeader>
             <CardTitle>Provider Configuration (v{settings?.config_version ?? 1})</CardTitle>
             <CardDescription>
-              Primary: {settings?.ai_primary_provider ?? "openai"} · Fallback:{" "}
-              {settings?.ai_fallback_provider ?? "gemini"}
+              Primary: {settings?.ai_primary_provider ?? "gemini"} · Fallback:{" "}
+              {settings?.ai_fallback_provider ?? "none"}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -100,6 +122,43 @@ export default function AdminAiUsagePage() {
                 Save Audited Settings
               </Button>
             </form>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Append-Only Audit Log</CardTitle>
+            <CardDescription>Recent administrative configuration and account actions.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {auditLogs.length === 0 ? (
+              <p className="text-sm text-muted">No audit events recorded yet.</p>
+            ) : (
+              <TableContainer>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Action</TableHead>
+                      <TableHead>Resource</TableHead>
+                      <TableHead>Reason</TableHead>
+                      <TableHead>Result</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {auditLogs.map((log) => (
+                      <TableRow key={log.id}>
+                        <TableCell className="font-mono text-xs">{log.action}</TableCell>
+                        <TableCell>{log.resource_type}</TableCell>
+                        <TableCell>{log.reason ?? "—"}</TableCell>
+                        <TableCell>
+                          <Badge variant="success">{log.result}</Badge>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            )}
           </CardContent>
         </Card>
       </div>

@@ -1,6 +1,6 @@
 "use client";
 
-import { Plus, Sparkles, Trash2 } from "lucide-react";
+import { FileText, Pencil, Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { StudentShell } from "@/components/shells/student-shell";
@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
 import { apiClient, type DocumentOut } from "@/lib/api-client";
 
@@ -30,6 +31,9 @@ export default function NotesPage() {
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   const [summaryDocId, setSummaryDocId] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editContent, setEditContent] = useState("");
+  const [editVersion, setEditVersion] = useState(1);
 
   const load = useCallback(async () => {
     if (!accessToken || !workspaceId) return;
@@ -74,6 +78,26 @@ export default function NotesPage() {
     await load();
   }
 
+  async function handleSaveEdit(noteId: string) {
+    if (!accessToken) return;
+    try {
+      await apiClient.request(`/api/v1/artifacts/${noteId}`, {
+        method: "PATCH",
+        accessToken,
+        body: { content_markdown: editContent, expected_version_no: editVersion },
+      });
+      setEditingId(null);
+      pushToast({ tone: "success", title: "Note updated" });
+      await load();
+    } catch (err: unknown) {
+      pushToast({
+        tone: "error",
+        title: "Save conflict",
+        description: err instanceof Error ? err.message : "Reload and try again.",
+      });
+    }
+  }
+
   async function handleDelete(noteId: string) {
     if (!accessToken) return;
     await apiClient.request(`/api/v1/artifacts/${noteId}`, { method: "DELETE", accessToken });
@@ -86,7 +110,7 @@ export default function NotesPage() {
       <div className="grid gap-6 lg:grid-cols-12">
         <Card className="lg:col-span-5">
           <CardHeader>
-            <CardTitle>New Note or AI Summary</CardTitle>
+            <CardTitle>New Note or Summary</CardTitle>
             <CardDescription>
               Create manual study notes or generate grounded summaries from ready documents.
             </CardDescription>
@@ -114,11 +138,10 @@ export default function NotesPage() {
 
             <div className="space-y-2 border-t border-border pt-4">
               <p className="text-xs font-semibold uppercase text-muted">Generate Summary</p>
-              <select
+              <Select
                 aria-label="Select document to summarize"
                 value={summaryDocId}
                 onChange={(e) => setSummaryDocId(e.target.value)}
-                className="min-h-[44px] w-full rounded-lg border border-border bg-surface px-3 text-sm"
               >
                 <option value="">Choose a ready document...</option>
                 {docs.map((d) => (
@@ -126,13 +149,13 @@ export default function NotesPage() {
                     {d.title}
                   </option>
                 ))}
-              </select>
+              </Select>
               <Button
                 variant="secondary"
                 disabled={!accessToken || !summaryDocId}
                 onClick={handleGenerateSummary}
               >
-                <Sparkles className="h-4 w-4" aria-hidden="true" />
+                <FileText className="h-4 w-4" aria-hidden="true" />
                 Generate Grounded Summary
               </Button>
             </div>
@@ -154,22 +177,55 @@ export default function NotesPage() {
                     <CardTitle>{n.title}</CardTitle>
                     <div className="mt-1 flex gap-2">
                       <Badge variant={n.kind === "summary" ? "info" : "default"}>
-                        {n.kind === "summary" ? "AI Summary" : "Personal Note"}
+                        {n.kind === "summary" ? "Summary" : "Personal Note"}
                       </Badge>
                       {n.user_edited && <Badge variant="success">User Edited</Badge>}
                     </div>
                   </div>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={`Delete ${n.title}`}
-                    onClick={() => handleDelete(n.id)}
-                  >
-                    <Trash2 className="h-4 w-4 text-status-error-fg" aria-hidden="true" />
-                  </Button>
+                  <div className="flex items-center gap-1">
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={`Edit ${n.title}`}
+                      onClick={() => {
+                        setEditingId(n.id);
+                        setEditContent(n.content_markdown);
+                        setEditVersion(n.version_no);
+                      }}
+                    >
+                      <Pencil className="h-4 w-4" aria-hidden="true" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={`Delete ${n.title}`}
+                      onClick={() => handleDelete(n.id)}
+                    >
+                      <Trash2 className="h-4 w-4 text-status-error-fg" aria-hidden="true" />
+                    </Button>
+                  </div>
                 </CardHeader>
                 <CardContent>
-                  <p className="whitespace-pre-wrap text-sm text-muted">{n.content_markdown}</p>
+                  {editingId === n.id ? (
+                    <div className="space-y-3">
+                      <textarea
+                        rows={5}
+                        value={editContent}
+                        onChange={(e) => setEditContent(e.target.value)}
+                        className="w-full rounded-lg border border-border bg-background p-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      />
+                      <div className="flex justify-end gap-2">
+                        <Button variant="secondary" size="sm" onClick={() => setEditingId(null)}>
+                          Cancel
+                        </Button>
+                        <Button size="sm" onClick={() => handleSaveEdit(n.id)}>
+                          Save Revision
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="whitespace-pre-wrap text-sm text-muted">{n.content_markdown}</p>
+                  )}
                 </CardContent>
               </Card>
             ))

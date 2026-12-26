@@ -1,0 +1,49 @@
+"""Celery background ingestion task (reference-only payload; reloads state from repository)."""
+
+from __future__ import annotations
+
+import uuid
+
+from app.core.config import get_settings
+from app.db.repository import StudyNestRepository
+from app.integrations.storage import InMemoryStorageAdapter
+from app.rag.embeddings import DeterministicEmbeddingProvider, EmbeddingProvider, GeminiEmbeddingProvider
+from app.services.ingestion import run_ingestion_job
+from app.tasks.celery_app import celery_app
+
+
+@celery_app.task(
+    name="app.tasks.ingestion.process_document_job",
+    bind=True,
+    max_retries=3,
+    default_retry_delay=15,
+)
+def process_document_job(
+    self: object,
+    *,
+    workspace_id: str,
+    job_id: str,
+    profile_key: str | None = None,
+) -> dict[str, object]:
+    """Execute durable document ingestion asynchronously in a Celery worker."""
+    settings = get_settings()
+    embedder: EmbeddingProvider = (
+        GeminiEmbeddingProvider(settings.gemini_api_key)
+        if settings.gemini_api_key and settings.app_env != "test"
+        else DeterministicEmbeddingProvider()
+    )
+    repo = StudyNestRepository()
+    storage = InMemoryStorageAdapter()
+    job = repo.get_job(uuid.UUID(workspace_id), uuid.UUID(job_id))
+    if job is None:
+        return {"ok": False, "reason": "job_not_found_in_worker_store"}
+
+    updated = run_ingestion_job(
+        repo=repo,
+        storage=storage,
+        embedder=embedder,
+        workspace_id=uuid.UUID(workspace_id),
+        job_id=uuid.UUID(job_id),
+        profile_key=profile_key or settings.default_embedding_profile,
+    )
+    return {"ok": updated.status == "succeeded", "status": updated.status, "stage": updated.stage}

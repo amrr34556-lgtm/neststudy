@@ -126,16 +126,16 @@ async def admin_overview(
 ) -> dict[str, object]:
     """Aggregated operational counts derived strictly from real stored state."""
     billing: SandboxBillingAdapter = request.app.state.billing_adapter
-    profiles = list(repo._profiles.values())
-    docs = [d for d in repo._documents.values() if d.deleted_at is None]
-    jobs = list(repo._jobs.values())
-    subs = list(billing._subscriptions.values())
+    profiles = repo.list_all_profiles()
+    docs = repo.list_all_active_documents()
+    jobs = repo.list_all_jobs()
+    subs = billing.list_all_subscriptions()
 
     return {
         "window": "all_time_live_state",
         "users_total": len(profiles),
         "users_suspended": sum(1 for p in profiles if p.account_status == "suspended"),
-        "workspaces_total": len(repo._workspaces),
+        "workspaces_total": repo.count_workspaces(),
         "documents_total": len(docs),
         "documents_ready": sum(1 for d in docs if d.status == "ready"),
         "documents_failed": sum(1 for d in docs if d.status == "failed"),
@@ -158,14 +158,14 @@ async def admin_list_users(
     """Metadata-only user listing (no private study materials)."""
     quotas: QuotaService = request.app.state.quota_service
     items: list[dict[str, object]] = []
-    for p in repo._profiles.values():
+    for p in repo.list_all_profiles():
         if status_filter and p.account_status != status_filter:
             continue
         if search and search.strip():
             q = search.strip().lower()
             if q not in p.display_name.lower() and q not in str(p.user_id):
                 continue
-        ws_id = repo._workspace_by_owner.get(p.user_id)
+        ws_id = repo.get_workspace_id_for_user(p.user_id)
         items.append(
             {
                 "user_id": str(p.user_id),
@@ -225,9 +225,7 @@ async def admin_list_documents_metadata(
 ) -> list[dict[str, object]]:
     """Metadata-only document and job health view (NEVER exposes extracted text or signed URLs)."""
     result: list[dict[str, object]] = []
-    for doc in repo._documents.values():
-        if doc.deleted_at is not None:
-            continue
+    for doc in repo.list_all_active_documents():
         rev = repo.get_latest_revision(doc.workspace_id, doc.id)
         jobs = repo.list_document_jobs(doc.workspace_id, doc.id)
         latest_job = jobs[0] if jobs else None
@@ -257,7 +255,7 @@ async def admin_retry_job(
     repo: StudyNestRepository = Depends(get_repository),
     audit: AdminAuditStore = Depends(get_audit_store),
 ) -> dict[str, object]:
-    job = repo._jobs.get(job_id)
+    job = repo.get_job_by_id_admin(job_id)
     if job is None:
         raise AppError(status_code=404, code="NOT_FOUND", message="Job not found.")
     retried = repo.create_retry_job(job.workspace_id, job_id)
@@ -302,7 +300,7 @@ async def admin_list_subscriptions(
             "cancel_at_period_end": s.cancel_at_period_end,
             "current_period_end": s.current_period_end.isoformat(),
         }
-        for s in billing._subscriptions.values()
+        for s in billing.list_all_subscriptions()
     ]
 
 

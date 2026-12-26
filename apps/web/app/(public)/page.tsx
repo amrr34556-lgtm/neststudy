@@ -149,7 +149,7 @@ export default function LandingPage() {
                   </p>
                 </div>
 
-                <div className="rounded-xl border border-border bg-surface p-4 shadow-xs">
+                <div className="rounded-xl border border-border bg-surface p-4 shadow-sm">
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-xs font-semibold uppercase tracking-wide text-primary">
                       Cited Answer

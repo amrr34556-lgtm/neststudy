@@ -54,6 +54,8 @@ def test_phase5_rag_citations_abstention_injection_and_deleted_source() -> None:
             app_env="test",
             supabase_url="https://example.supabase.co",
             default_embedding_profile="e002_test",
+            ai_primary_provider="mock",
+            ai_fallback_provider="none",
         ),
         jwt_hs256_secret=TEST_SECRET,
     )
@@ -143,6 +145,8 @@ def test_phase6_7_8_study_tools_planner_progress_billing_and_quotas() -> None:
             app_env="test",
             supabase_url="https://example.supabase.co",
             default_embedding_profile="e002_test",
+            ai_primary_provider="mock",
+            ai_fallback_provider="none",
         ),
         jwt_hs256_secret=TEST_SECRET,
     )

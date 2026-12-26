@@ -405,6 +405,34 @@ async def get_document_source_url(
     return SourceUrlResponse(document_id=doc.id, signed_url=url, expires_in_seconds=300)
 
 
+@documents_router.get("/documents/{document_id}/text")
+async def get_document_extracted_text(
+    document_id: uuid.UUID,
+    ctx: AuthenticatedContext = Depends(get_authenticated_context),
+    repo: StudyNestRepository = Depends(get_repository),
+) -> dict[str, object]:
+    """Return authorized extracted chunks for inline Document Workspace reading."""
+    workspace_id = ctx.personal_workspace.id
+    doc = repo.get_document(workspace_id, document_id)
+    if doc is None:
+        raise AppError(status_code=404, code="NOT_FOUND", message="Document not found.")
+    chunks = repo.get_ready_chunks(workspace_id, doc.id)
+    return {
+        "document_id": str(doc.id),
+        "title": doc.title,
+        "status": doc.status,
+        "chunks": [
+            {
+                "chunk_no": c.chunk_no,
+                "page_start": c.page_start,
+                "section_path": c.section_path,
+                "text_content": c.text_content,
+            }
+            for c in chunks
+        ],
+    }
+
+
 @documents_router.get("/documents/{document_id}/jobs", response_model=list[JobOut])
 async def list_document_jobs(
     document_id: uuid.UUID,

@@ -1,4 +1,4 @@
-"""Typed embedding provider contract, profile registry, and deterministic test double."""
+"""Typed embedding provider contract, profile registry, Gemini adapter, and deterministic test double."""
 
 from __future__ import annotations
 
@@ -6,6 +6,8 @@ import hashlib
 import math
 from dataclasses import dataclass
 from typing import Protocol
+
+import httpx
 
 
 @dataclass(frozen=True)
@@ -25,6 +27,12 @@ EMBEDDING_PROFILE_REGISTRY: dict[str, EmbeddingProfile] = {
         model_identifier="text-embedding-3-small",
         dimensions=1536,
     ),
+    "e002_gemini": EmbeddingProfile(
+        profile_key="e002_gemini",
+        provider="gemini",
+        model_identifier="gemini-embedding-001",
+        dimensions=768,
+    ),
     "e002_test": EmbeddingProfile(
         profile_key="e002_test",
         provider="mock",
@@ -40,6 +48,37 @@ class EmbeddingProvider(Protocol):
     def embed_batch(self, texts: list[str], profile: EmbeddingProfile) -> list[list[float]]: ...
 
 
+class GeminiEmbeddingProvider:
+    """Google Gemini semantic embedding adapter (server-only, fixed outputDimensionality)."""
+
+    def __init__(self, api_key: str) -> None:
+        self._api_key = api_key
+
+    def embed_batch(self, texts: list[str], profile: EmbeddingProfile) -> list[list[float]]:
+        vectors: list[list[float]] = []
+        url = (
+            f"https://generativelanguage.googleapis.com/v1beta/models/"
+            f"{profile.model_identifier}:embedContent"
+        )
+        with httpx.Client(timeout=20.0) as client:
+            for text in texts:
+                resp = client.post(
+                    url,
+                    params={"key": self._api_key},
+                    json={
+                        "content": {"parts": [{"text": text[:8000]}]},
+                        "outputDimensionality": profile.dimensions,
+                    },
+                )
+                resp.raise_for_status()
+                values = [float(x) for x in resp.json()["embedding"]["values"]]
+                if profile.normalized:
+                    norm = math.sqrt(sum(v * v for v in values)) or 1.0
+                    values = [v / norm for v in values]
+                vectors.append(values)
+        return vectors
+
+
 class DeterministicEmbeddingProvider:
     """Deterministic unit-normalized embedding provider for tests and offline dev."""
 
@@ -48,7 +87,6 @@ class DeterministicEmbeddingProvider:
         dims = profile.dimensions
         for text in texts:
             raw: list[float] = []
-            # Derive deterministic float components from SHA-256 blocks
             for block_idx in range((dims // 8) + 1):
                 digest = hashlib.sha256(
                     f"{profile.profile_key}:{block_idx}:{text}".encode()

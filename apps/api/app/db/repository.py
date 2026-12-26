@@ -830,3 +830,24 @@ class StudyNestRepository:
         doc.status = "queued"
         doc.updated_at = _utcnow()
         return existing
+
+    # ------------------------------------------------------------------
+    # Public Admin Read Helpers (encapsulated; no private attribute access)
+    # ------------------------------------------------------------------
+    def list_all_profiles(self) -> list[ProfileRecord]:
+        return list(self._profiles.values())
+
+    def count_workspaces(self) -> int:
+        return len(self._workspaces)
+
+    def get_workspace_id_for_user(self, user_id: uuid.UUID) -> uuid.UUID | None:
+        return self._workspace_by_owner.get(user_id)
+
+    def list_all_active_documents(self) -> list[DocumentRecord]:
+        return [d for d in self._documents.values() if d.deleted_at is None]
+
+    def list_all_jobs(self) -> list[IngestionJobRecord]:
+        return list(self._jobs.values())
+
+    def get_job_by_id_admin(self, job_id: uuid.UUID) -> IngestionJobRecord | None:
+        return self._jobs.get(job_id)

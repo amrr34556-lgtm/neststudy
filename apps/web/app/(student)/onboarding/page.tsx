@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { AuthShell } from "@/components/shells/auth-shell";
 import { Alert } from "@/components/ui/alert";
@@ -28,6 +28,15 @@ export default function OnboardingPage() {
   const [dailyGoal, setDailyGoal] = useState(me?.preferences.daily_goal_minutes ?? 30);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!me) return;
+    setDisplayName((prev) => prev || me.profile.display_name);
+    setLearningLevel(me.preferences.learning_level);
+    setResponseStyle(me.preferences.response_style);
+    if (me.profile.timezone) setTimezone(me.profile.timezone);
+    setDailyGoal(me.preferences.daily_goal_minutes);
+  }, [me]);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();

@@ -6,6 +6,7 @@ import { AdminShell } from "@/components/shells/admin-shell";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import {
   Table,
@@ -30,6 +31,8 @@ export default function AdminUsersPage() {
   const [users, setUsers] = useState<AdminUserRow[]>([]);
   const [search, setSearch] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [targetUser, setTargetUser] = useState<AdminUserRow | null>(null);
+  const [reason, setReason] = useState("");
 
   const load = useCallback(async () => {
     if (!accessToken) return;
@@ -49,17 +52,16 @@ export default function AdminUsersPage() {
     void load();
   }, [load]);
 
-  async function toggleStatus(u: AdminUserRow) {
-    if (!accessToken) return;
-    const nextStatus = u.account_status === "active" ? "suspended" : "active";
-    await apiClient.request(`/api/v1/admin/users/${u.user_id}/status`, {
+  async function confirmStatusChange() {
+    if (!accessToken || !targetUser || reason.trim().length < 5) return;
+    const nextStatus = targetUser.account_status === "active" ? "suspended" : "active";
+    await apiClient.request(`/api/v1/admin/users/${targetUser.user_id}/status`, {
       method: "POST",
       accessToken,
-      body: {
-        account_status: nextStatus,
-        reason: `Admin console ${nextStatus} action`,
-      },
+      body: { account_status: nextStatus, reason: reason.trim() },
     });
+    setTargetUser(null);
+    setReason("");
     await load();
   }
 
@@ -94,7 +96,14 @@ export default function AdminUsersPage() {
                     </Badge>
                   </TableCell>
                   <TableCell className="text-right">
-                    <Button size="sm" variant="secondary" onClick={() => toggleStatus(u)}>
+                    <Button
+                      size="sm"
+                      variant={u.account_status === "active" ? "destructive" : "secondary"}
+                      onClick={() => {
+                        setTargetUser(u);
+                        setReason("");
+                      }}
+                    >
                       {u.account_status === "active" ? "Suspend" : "Reactivate"}
                     </Button>
                   </TableCell>
@@ -103,6 +112,38 @@ export default function AdminUsersPage() {
             </TableBody>
           </Table>
         </TableContainer>
+
+        <Dialog
+          open={Boolean(targetUser)}
+          onClose={() => setTargetUser(null)}
+          title={
+            targetUser?.account_status === "active"
+              ? `Suspend ${targetUser.display_name}?`
+              : `Reactivate ${targetUser?.display_name ?? ""}?`
+          }
+          description="Provide an audit reason (minimum 5 characters). This action is permanently logged."
+          footer={
+            <>
+              <Button variant="secondary" onClick={() => setTargetUser(null)}>
+                Cancel
+              </Button>
+              <Button
+                variant={targetUser?.account_status === "active" ? "destructive" : "primary"}
+                disabled={reason.trim().length < 5}
+                onClick={confirmStatusChange}
+              >
+                Confirm Action
+              </Button>
+            </>
+          }
+        >
+          <Input
+            aria-label="Audit reason"
+            placeholder="e.g. Abuse investigation ticket #104"
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+          />
+        </Dialog>
       </div>
     </AdminShell>
   );

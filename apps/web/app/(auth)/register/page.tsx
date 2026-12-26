@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { AuthShell } from "@/components/shells/auth-shell";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -20,6 +20,18 @@ export default function RegisterPage() {
   const [error, setError] = useState<string | null>(null);
   const [submittedNotice, setSubmittedNotice] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [selectedPlan, setSelectedPlan] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const plan = params.get("plan");
+      const interval = params.get("interval");
+      if (plan) {
+        setSelectedPlan(interval ? `${plan} (${interval}ly)` : plan);
+      }
+    }
+  }, []);
 
   const configured = isSupabaseAuthConfigured();
 
@@ -78,6 +90,12 @@ export default function RegisterPage() {
           <Alert variant="warning" title="Supabase Auth keys not configured">
             Configure <code>NEXT_PUBLIC_SUPABASE_URL</code> and{" "}
             <code>NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY</code> to enable live registration.
+          </Alert>
+        )}
+        {selectedPlan && (
+          <Alert variant="info" title={`Selected plan: ${selectedPlan}`}>
+            Create your free account first—you can complete plan upgrade in Billing after
+            onboarding.
           </Alert>
         )}
         {error && <Alert variant="error">{error}</Alert>}

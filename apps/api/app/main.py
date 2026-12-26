@@ -23,7 +23,11 @@ from app.core.rate_limit import RateLimiter
 from app.db.repository import StudyNestRepository
 from app.integrations.billing import SandboxBillingAdapter
 from app.integrations.storage import InMemoryStorageAdapter, StorageAdapter
-from app.rag.embeddings import DeterministicEmbeddingProvider, EmbeddingProvider
+from app.rag.embeddings import (
+    DeterministicEmbeddingProvider,
+    EmbeddingProvider,
+    GeminiEmbeddingProvider,
+)
 from app.rag.providers import (
     DeterministicGroundedProvider,
     GeminiProvider,
@@ -41,12 +45,22 @@ def _build_provider_router(settings: Settings) -> ProviderRouter:
     if settings.ai_primary_provider == "openai" and settings.openai_api_key:
         primary = OpenAIProvider(settings.openai_api_key)
     elif settings.ai_primary_provider == "gemini" and settings.gemini_api_key:
-        primary = GeminiProvider(settings.gemini_api_key)
+        primary = GeminiProvider(
+            settings.gemini_api_key,
+            model_identifier=settings.gemini_model,
+            thinking_level=settings.gemini_thinking_level,
+            thinking_budget=settings.gemini_thinking_budget,
+        )
     else:
         primary = DeterministicGroundedProvider()
 
     if settings.ai_fallback_provider == "gemini" and settings.gemini_api_key:
-        fallback = GeminiProvider(settings.gemini_api_key)
+        fallback = GeminiProvider(
+            settings.gemini_api_key,
+            model_identifier=settings.gemini_model,
+            thinking_level=settings.gemini_thinking_level,
+            thinking_budget=settings.gemini_thinking_budget,
+        )
     elif settings.ai_fallback_provider == "openai" and settings.openai_api_key:
         fallback = OpenAIProvider(settings.openai_api_key)
 
@@ -73,12 +87,20 @@ def create_app(
         redoc_url="/redoc" if settings.app_env != "production" else None,
     )
 
+    if settings.app_env in {"staging", "production"} and not settings.billing_webhook_secret:
+        raise RuntimeError("BILLING_WEBHOOK_SECRET must be explicitly configured in staging/production.")
+
     app.state.settings = settings
     app.state.repository = repository or StudyNestRepository()
     app.state.jwt_verifier = JwtVerifier(settings, hs256_secret=jwt_hs256_secret)
     app.state.rate_limiter = RateLimiter()
     app.state.storage = storage or InMemoryStorageAdapter()
-    app.state.embedder = embedder or DeterministicEmbeddingProvider()
+    default_embedder: EmbeddingProvider = (
+        GeminiEmbeddingProvider(settings.gemini_api_key)
+        if settings.gemini_api_key and settings.app_env != "test"
+        else DeterministicEmbeddingProvider()
+    )
+    app.state.embedder = embedder or default_embedder
     app.state.provider_router = provider_router or _build_provider_router(settings)
     app.state.chat_store = ChatStore()
     app.state.study_store = StudyToolsStore()

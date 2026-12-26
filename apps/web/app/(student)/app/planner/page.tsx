@@ -146,6 +146,11 @@ export default function StudyPlannerPage() {
                   </span>
                 </button>
                 <div className="flex items-center gap-2">
+                  {task.due_at &&
+                    task.status !== "completed" &&
+                    new Date(task.due_at).getTime() < Date.now() && (
+                      <Badge variant="error">Overdue</Badge>
+                    )}
                   <Badge variant={task.priority === "high" ? "error" : "default"}>
                     {task.priority}
                   </Badge>

@@ -14,7 +14,7 @@ def create_celery_app() -> Celery:
         "studynest",
         broker=settings.effective_celery_broker_url,
         backend=settings.effective_celery_result_backend,
-        include=["app.tasks.smoke"],
+        include=["app.tasks.smoke", "app.tasks.ingestion"],
     )
     celery_app.conf.update(
         task_serializer="json",
@@ -27,6 +27,7 @@ def create_celery_app() -> Celery:
         task_default_queue="default",
         task_routes={
             "app.tasks.smoke.*": {"queue": "default"},
+            "app.tasks.ingestion.*": {"queue": "ingestion"},
         },
         beat_schedule={},
     )
