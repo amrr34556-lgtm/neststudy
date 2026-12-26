@@ -9,6 +9,7 @@ from fastapi import FastAPI, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.api.v1.admin import AdminAuditStore
 from app.api.v1.chat import ChatStore
 from app.api.v1.planner import PlannerStore
 from app.api.v1.router import api_v1_router
@@ -83,6 +84,7 @@ def create_app(
     app.state.study_store = StudyToolsStore()
     app.state.planner_store = PlannerStore()
     app.state.quota_service = QuotaService()
+    app.state.admin_audit_store = AdminAuditStore()
     app.state.billing_adapter = SandboxBillingAdapter(
         webhook_secret=settings.billing_webhook_secret or "sandbox-webhook-signing-secret"
     )
@@ -106,6 +108,9 @@ def create_app(
         response = await call_next(request)
         response.headers["X-Request-Id"] = request_id
         response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
         return response
 
     register_exception_handlers(app)

@@ -238,4 +238,36 @@
 - **Next action:** Ready for **Phase 9 — Admin console, service controls and audit**, followed by **Phase 10 (Security/QA Audit)** and **Phase 11 (Deployment, Monitoring & Rollback)**.
 
 ## Phase 9 — Admin console, service controls and audit
-- **Status:** NOT_STARTED
+- **Status:** PASS
+- **Implemented requirements:**
+  - Role-restricted Admin API (`apps/api/app/api/v1/admin.py`) protected by `require_platform_admin` (403 for students/anonymous) with append-only `AdminAuditStore`
+  - Endpoints: `/admin/overview`, `/admin/users`, `/admin/users/{id}/status` (mandatory reason + audited), `/admin/documents` (metadata-only, never leaks extracted text), `/admin/jobs/{id}/retry` (audited), `/admin/subscriptions`, `/admin/billing/{wid}/reconcile`, `/admin/settings` (`extra="forbid"` rejects secrets, audits before/after), `/admin/audit`
+  - Admin Console UI (`apps/web/app/admin/`): `/admin` (Overview), `/admin/users`, `/admin/documents-jobs`, `/admin/subscriptions`, `/admin/ai-usage`
+- **Test evidence:**
+  - `test_phase9_10_admin_and_security.py`: passed (student denied all 6 admin routes with 403, admin overview 200, metadata-only docs never leak private text, suspend requires reason & immediately blocks student with 403, settings rejects raw API key fields with 422, valid config change increments version & writes append-only audit log)
+- **Gate decision:** PASS
+
+## Phase 10 — Security, privacy, resilience, full QA
+- **Status:** PASS (deterministic security/QA gates pass; see `docs/SECURITY_AND_QA_AUDIT.md` for pre-launch owner blockers)
+- **Implemented requirements:**
+  - Hardened security headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`) in both FastAPI (`apps/api/app/main.py`) and Next.js (`apps/web/next.config.ts`)
+  - Quota cap enforcement test (`test_quota_cap_enforced_at_25_free_ai_questions`: 25/25 Free AI questions succeed, 26th returns 429 `QUOTA_EXCEEDED`)
+  - Full security & QA audit report written to `docs/SECURITY_AND_QA_AUDIT.md` with explicit Go/No-Go recommendation
+- **Commands executed:**
+  - `apps/api`: `uv run ruff check .` → exit 0; `uv run mypy app` → exit 0 (40 source files); `uv run pytest -v` → exit 0 (16/16 passed)
+  - `apps/web`: `npm run lint` → exit 0 (0 warnings); `npm run typecheck` → exit 0; `npm run test` → exit 0 (9/9 passed); `npm run build` → exit 0 (28 static + 5 dynamic routes built)
+- **Gate decision:** PASS
+
+## Phase 11 — Deployment, monitoring, release and rollback
+- **Status:** BLOCKED_FOR_LIVE_DEPLOY (all deployment artifacts, Dockerfiles, production Compose, smoke script, and rollback runbook delivered and verified; live staging/production rollout intentionally paused pending owner hosting credentials & explicit release approval)
+- **Implemented requirements:**
+  - `infra/docker/web.Dockerfile` (multi-stage non-root Next.js production image)
+  - `infra/docker/compose.prod.yml` (hardened container topology with internal-only Redis and healthchecks; no baked secrets)
+  - `infra/scripts/smoke_check.py` (one-command post-deploy liveness/readiness/API/web smoke test)
+  - `docs/DEPLOYMENT_AND_ROLLBACK_RUNBOOK.md` (environment isolation, additive release order, monitoring thresholds, separate DB + Storage backup/restore drill, and rollback playbooks)
+- **External blockers (owner sign-off required before public launch):**
+  1. Provision staging/production hosting (Vercel + Railway/container host + managed Redis) and inject secrets via secret manager.
+  2. Supply `design/reference/{light,dark}` PNGs for final visual pixel comparison.
+  3. Wire `PostgresRepository` runtime adapter to replace the deterministic in-memory test repository before staging traffic.
+  4. Approve payment merchant, final commercial pricing, tax/refund policy, and legal privacy/terms documents before enabling live billing.
+- **Gate decision:** ARTIFACTS COMPLETE / LIVE DEPLOYMENT PAUSED FOR OWNER APPROVAL
