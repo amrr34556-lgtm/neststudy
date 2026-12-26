@@ -11,6 +11,13 @@ jobs:
     name: API (lint, typecheck, full tests)
     runs-on: ubuntu-latest
     services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - "127.0.0.1:6379:6379"
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 10
       postgres:
         image: pgvector/pgvector:pg17
         env:
@@ -46,6 +53,29 @@ jobs:
           uv run python ../../infra/scripts/apply_migrations.py
       - name: Pytest including durable restart and security tests
         run: uv run pytest tests -q
+      - name: Verify Celery delivery through Redis
+        env:
+          REDIS_URL: redis://127.0.0.1:6379/0
+        run: |
+          .venv/bin/celery -A app.tasks.celery_app:celery_app worker --pool=solo -Q default,ingestion > "${RUNNER_TEMP}/celery.log" 2>&1 &
+          worker_pid=$!
+          trap 'kill "$worker_pid" 2>/dev/null || true' EXIT
+          if ! .venv/bin/python - <<'PY'
+          from uuid import uuid4
+
+          from app.tasks.celery_app import celery_app
+          from app.tasks.smoke import echo_ping
+
+          correlation_id = str(uuid4())
+          assert echo_ping.delay(correlation_id, 21).get(timeout=30) == {
+              "ok": True, "correlation_id": correlation_id, "result": 42,
+          }
+          celery_app.send_task("app.tasks.ingestion.remove_objects").get(timeout=15)
+          PY
+          then
+            cat "${RUNNER_TEMP}/celery.log"
+            exit 1
+          fi
 
   web:
     name: Web (lint, typecheck, tests, build)
