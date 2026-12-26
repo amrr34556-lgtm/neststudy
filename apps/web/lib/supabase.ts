@@ -40,5 +40,8 @@ export function getSafeRedirectPath(raw: string | null | undefined, fallback = "
   if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.includes("://")) {
     return fallback;
   }
+  if (trimmed.includes("\\") || /[\r\n\t]/.test(trimmed)) return fallback;
+  const parsed = new URL(trimmed, "https://studynest.invalid");
+  if (parsed.origin !== "https://studynest.invalid" || parsed.pathname.startsWith("//")) return fallback;
   return trimmed;
 }

@@ -75,8 +75,8 @@ class QuotaService:
     def get_or_create_bucket(self, workspace_id: uuid.UUID, metric: str) -> QuotaBucket:
         key = (workspace_id, metric)
         bucket = self._buckets.get(key)
-        if bucket is None:
-            now = datetime.now(UTC)
+        now = datetime.now(UTC)
+        if bucket is None or (metric.endswith("_monthly") and bucket.period_end <= now):
             plan_code = self.get_plan_code(workspace_id)
             limit_val = PLAN_LIMITS.get(plan_code, PLAN_LIMITS["free"]).get(metric, 25)
             month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
@@ -102,7 +102,7 @@ class QuotaService:
         with self._lock:
             res_key = (workspace_id, operation_id)
             existing = self._reservations.get(res_key)
-            if existing is not None:
+            if existing is not None and existing.status != "released":
                 return existing
 
             bucket = self.get_or_create_bucket(workspace_id, metric)

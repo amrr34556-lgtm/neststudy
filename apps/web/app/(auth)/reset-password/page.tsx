@@ -51,19 +51,17 @@ export default function ResetPasswordPage() {
     try {
       const res = await apiClient.requestPasswordReset(email.trim());
       const supabase = getSupabaseBrowserClient();
-      if (supabase) {
-        await supabase.auth.resetPasswordForEmail(email.trim(), {
+      if (!supabase) throw new Error("Unavailable");
+      const { error: deliveryError } = await supabase.auth.resetPasswordForEmail(email.trim(), {
           redirectTo: `${window.location.origin}/reset-password`,
-        });
-      }
+      });
+      if (deliveryError) throw deliveryError;
       setNotice(res.message);
     } catch (err: unknown) {
       if (err instanceof ApiClientError && err.status === 429) {
         setError(err.message);
       } else {
-        setNotice(
-          "If an account matches that email address, a password reset link will be sent."
-        );
+        setError("We could not confirm the reset request. Please try again later.");
       }
     } finally {
       setSubmitting(false);
@@ -94,8 +92,15 @@ export default function ResetPasswordPage() {
         setError("Your recovery link may have expired. Request a new password reset link.");
         return;
       }
+      const { error: signOutError } = await supabase.auth.signOut();
+      if (signOutError) {
+        setError("Your password changed, but we could not sign you out. Please sign out in Settings.");
+        return;
+      }
       setNotice("Password updated successfully. Redirecting to sign in...");
-      setTimeout(() => router.push("/login"), 1200);
+      setTimeout(() => router.replace("/login"), 1200);
+    } catch {
+      setError("Could not confirm the password update. Check your connection and try again.");
     } finally {
       setSubmitting(false);
     }

@@ -24,7 +24,10 @@ export default function AuthCallbackPage() {
     const nextPath = getSafeRedirectPath(params.get("next"), "/onboarding");
 
     if (!code) {
-      router.replace(nextPath);
+      void supabase.auth.getSession().then(({ data, error }) => {
+        if (!error && data.session) router.replace(nextPath);
+        else setError("No active session. Please sign in again.");
+      }).catch(() => setError("Could not verify your session."));
       return;
     }
 

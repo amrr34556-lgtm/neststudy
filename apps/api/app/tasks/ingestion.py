@@ -5,8 +5,8 @@ from __future__ import annotations
 import uuid
 
 from app.core.config import get_settings
-from app.db.repository import StudyNestRepository
-from app.integrations.storage import InMemoryStorageAdapter
+from app.db.runtime import drain_removals, durable, transaction
+from app.integrations.supabase_storage import SupabaseStorage
 from app.rag.embeddings import DeterministicEmbeddingProvider, EmbeddingProvider, GeminiEmbeddingProvider
 from app.services.ingestion import run_ingestion_job
 from app.tasks.celery_app import celery_app
@@ -32,18 +32,27 @@ def process_document_job(
         if settings.gemini_api_key and settings.app_env != "test"
         else DeterministicEmbeddingProvider()
     )
-    repo = StudyNestRepository()
-    storage = InMemoryStorageAdapter()
-    job = repo.get_job(uuid.UUID(workspace_id), uuid.UUID(job_id))
-    if job is None:
-        return {"ok": False, "reason": "job_not_found_in_worker_store"}
-
-    updated = run_ingestion_job(
-        repo=repo,
-        storage=storage,
-        embedder=embedder,
-        workspace_id=uuid.UUID(workspace_id),
-        job_id=uuid.UUID(job_id),
-        profile_key=profile_key or settings.default_embedding_profile,
-    )
+    if not durable(settings) or not settings.supabase_service_role_key:
+        raise RuntimeError("Worker requires durable storage and a server credential.")
+    if settings.app_env != "test" and (not settings.gemini_api_key or settings.embedding_profile != "e002_gemini"):
+        raise RuntimeError("Worker requires a configured embedding adapter.")
+    if profile_key and profile_key != settings.embedding_profile:
+        raise ValueError("Job profile does not match the worker embedding adapter.")
+    workspace = uuid.UUID(workspace_id)
+    with transaction(settings, workspace=workspace) as state:
+        updated = run_ingestion_job(
+            repo=state.repository,
+            storage=state.storage,
+            embedder=embedder,
+            workspace_id=workspace,
+            job_id=uuid.UUID(job_id),
+            profile_key=profile_key or settings.embedding_profile,
+        )
     return {"ok": updated.status == "succeeded", "status": updated.status, "stage": updated.stage}
+
+
+@celery_app.task(name="app.tasks.ingestion.remove_objects")
+def remove_objects() -> None:
+    settings = get_settings()
+    if durable(settings) and settings.supabase_service_role_key:
+        drain_removals(settings, SupabaseStorage(settings))

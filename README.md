@@ -16,6 +16,8 @@ Multi-tenant AI study workspace and Retrieval-Augmented Generation (RAG) SaaS.
 - `docs/adr` — Architecture Decision Records
 - `design/reference/{light,dark}` — Approved 29-screen UI reference PNGs (excluded from production bundles)
 
+See [Phase A persistence, security and release checks](docs/PHASE_A_VERIFICATION.md) before connecting a database or deploying workers.
+
 ## Local Development
 
 ### 1. Environment variables
@@ -33,7 +35,7 @@ Run tests and quality checks:
 cd apps/api
 uv run ruff check .
 uv run mypy app
-uv run pytest tests/unit -q
+uv run pytest tests -q
 ```
 
 ### 3. Web

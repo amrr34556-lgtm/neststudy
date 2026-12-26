@@ -5,10 +5,11 @@ from __future__ import annotations
 import hashlib
 import pathlib
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.concurrency import run_in_threadpool
 
 from app.auth.dependencies import (
     AuthenticatedContext,
@@ -21,6 +22,7 @@ from app.core.errors import AppError
 from app.db.models import DocumentStatus, JobStatus
 from app.db.repository import StudyNestRepository
 from app.integrations.storage import StorageAdapter
+from app.integrations.supabase_storage import SupabaseStorage
 from app.rag.embeddings import EmbeddingProvider
 from app.rag.parsers import ALLOWED_EXTENSIONS, ALLOWED_MIME_TYPES, DocumentParseError, detect_and_validate_mime
 from app.services.ingestion import run_ingestion_job
@@ -29,7 +31,7 @@ documents_router = APIRouter(tags=["documents"])
 
 
 def get_storage(request: Request) -> StorageAdapter:
-    storage: StorageAdapter = request.app.state.storage
+    storage: StorageAdapter = request.state.services.storage
     return storage
 
 
@@ -159,7 +161,7 @@ async def create_upload_session(
         raise AppError(
             status_code=422,
             code="UNSUPPORTED_FORMAT",
-            message="Unsupported file type. Allowed formats: PDF (text), DOCX, TXT, Markdown.",
+            message="Unsupported file type. Allowed formats: PDF (text), DOCX, PPTX, TXT, Markdown.",
         )
 
     if body.file_bytes > settings.storage_max_file_bytes:
@@ -180,7 +182,11 @@ async def create_upload_session(
         storage_bucket=settings.storage_bucket,
         request_key=req_key,
     )
-    signed_url = storage.create_signed_upload_url(session.storage_bucket, session.storage_key)
+    signed_url = (
+        f"/api/v1/uploads/{session.id}/content"
+        if isinstance(storage, SupabaseStorage)
+        else storage.create_signed_upload_url(session.storage_bucket, session.storage_key)
+    )
 
     return UploadSessionOut(
         upload_id=session.id,
@@ -193,6 +199,39 @@ async def create_upload_session(
     )
 
 
+async def read_limited(request: Request, limit: int) -> bytes:
+    buffer = bytearray()
+    async for chunk in request.stream():
+        if len(buffer) + len(chunk) > limit:
+            raise AppError(status_code=413, code="FILE_TOO_LARGE", message="Upload exceeds its limit.")
+        buffer.extend(chunk)
+    return bytes(buffer)
+
+
+@documents_router.put("/uploads/{upload_id}/content")
+async def upload_content(
+    upload_id: uuid.UUID,
+    request: Request,
+    ctx: AuthenticatedContext = Depends(get_authenticated_context),
+    repo: StudyNestRepository = Depends(get_repository),
+    storage: StorageAdapter = Depends(get_storage),
+) -> dict[str, object]:
+    session = repo.get_upload_session(upload_id, ctx.personal_workspace.id)
+    if session is None or session.created_by != ctx.claims.user_id:
+        raise AppError(status_code=404, code="NOT_FOUND", message="Upload unavailable.")
+    if session.status != "pending" or session.expires_at <= datetime.now(UTC):
+        raise AppError(status_code=409, code="UPLOAD_CLOSED", message="Upload session closed.")
+    data = await read_limited(request, min(session.expected_bytes, request.app.state.settings.storage_max_file_bytes))
+    if len(data) != session.expected_bytes:
+        raise AppError(status_code=422, code="SIZE_MISMATCH", message="File size changed.")
+    try:
+        mime = detect_and_validate_mime(session.original_filename, data, session.declared_mime)
+    except DocumentParseError as exc:
+        raise AppError(status_code=422, code=exc.code, message=exc.message) from exc
+    meta = await run_in_threadpool(storage.put_bytes, session.storage_bucket, session.storage_key, data, mime=mime)
+    return {"ok": True, "size_bytes": meta.size_bytes}
+
+
 @documents_router.put("/storage/upload", status_code=status.HTTP_200_OK)
 async def upload_signed_object(
     request: Request,
@@ -203,9 +242,9 @@ async def upload_signed_object(
     storage: StorageAdapter = Depends(get_storage),
 ) -> dict[str, object]:
     """Signed short-lived direct upload handler for local/dev storage adapter."""
-    if not storage.verify_signed_token(bucket, key, exp, sig):
+    if not storage.verify_signed_token(bucket, key, exp, sig, method="PUT"):
         raise AppError(status_code=403, code="INVALID_SIGNED_URL", message="Upload grant is invalid or expired.")
-    raw = await request.body()
+    raw = await read_limited(request, request.app.state.settings.storage_max_file_bytes)
     settings: Settings = request.app.state.settings
     if len(raw) > settings.storage_max_file_bytes:
         raise AppError(status_code=413, code="FILE_TOO_LARGE", message="Uploaded file exceeds limit.")
@@ -222,7 +261,7 @@ async def download_signed_object(
     storage: StorageAdapter = Depends(get_storage),
 ) -> Response:
     """Signed short-lived private download handler for local/dev storage adapter."""
-    if not storage.verify_signed_token(bucket, key, exp, sig):
+    if not storage.verify_signed_token(bucket, key, exp, sig, method="GET"):
         raise AppError(status_code=403, code="INVALID_SIGNED_URL", message="Download link is invalid or expired.")
     raw = storage.get_bytes(bucket, key)
     if raw is None:
@@ -231,7 +270,7 @@ async def download_signed_object(
 
 
 @documents_router.post("/uploads/{upload_id}/complete", response_model=CompleteUploadResponse)
-async def complete_upload(
+def complete_upload(
     upload_id: uuid.UUID,
     request: Request,
     ctx: AuthenticatedContext = Depends(get_authenticated_context),
@@ -243,9 +282,17 @@ async def complete_upload(
     session = repo.get_upload_session(upload_id, workspace_id)
     if session is None:
         raise AppError(status_code=404, code="NOT_FOUND", message="Upload session not found.")
+    if (
+        session.status == "completed"
+        and session.document_id
+        and not repo.get_document(workspace_id, session.document_id)
+    ):
+        raise AppError(status_code=409, code="UPLOAD_CLOSED", message="This upload has been removed.")
     if session.status == "canceled":
         raise AppError(status_code=409, code="UPLOAD_CANCELED", message="Upload session was canceled.")
 
+    if session.status != "completed" and session.expires_at <= datetime.now(UTC):
+        raise AppError(status_code=409, code="UPLOAD_EXPIRED", message="Upload expired.")
     blob = storage.get_bytes(session.storage_bucket, session.storage_key)
     if blob is None:
         raise AppError(
@@ -260,13 +307,13 @@ async def complete_upload(
         raise AppError(status_code=413, code="FILE_TOO_LARGE", message="Uploaded file exceeds size limit.")
 
     try:
-        detected_mime = detect_and_validate_mime(
-            session.original_filename, blob, session.declared_mime
-        )
+        detected_mime = detect_and_validate_mime(session.original_filename, blob, session.declared_mime)
     except DocumentParseError as exc:
         storage.delete_object(session.storage_bucket, session.storage_key)
         raise AppError(status_code=422, code=exc.code, message=exc.message) from exc
 
+    if len(blob) != session.expected_bytes:
+        raise AppError(status_code=422, code="SIZE_MISMATCH", message="File size changed.")
     sha256 = hashlib.sha256(blob).hexdigest()
     duplicate_rev = repo.find_duplicate_revision_by_hash(workspace_id, sha256)
 
@@ -277,22 +324,18 @@ async def complete_upload(
         content_sha256=sha256,
     )
 
-    # Run deterministic ingestion synchronously in local/test mode (or via Celery broker when configured)
+    # Keep synchronous completion until the client supports queued status polling.
     run_ingestion_job(
         repo=repo,
         storage=storage,
         embedder=embedder,
         workspace_id=workspace_id,
         job_id=job.id,
-        profile_key=settings.default_embedding_profile,
+        profile_key=settings.embedding_profile,
     )
 
     updated_doc = repo.get_document(workspace_id, doc.id)
-    dup_doc_id = (
-        duplicate_rev.document_id
-        if duplicate_rev and duplicate_rev.document_id != doc.id
-        else None
-    )
+    dup_doc_id = duplicate_rev.document_id if duplicate_rev and duplicate_rev.document_id != doc.id else None
     return CompleteUploadResponse(
         document_id=doc.id,
         revision_id=rev.id,
@@ -388,7 +431,7 @@ async def delete_document(
 
 
 @documents_router.get("/documents/{document_id}/source-url", response_model=SourceUrlResponse)
-async def get_document_source_url(
+def get_document_source_url(
     document_id: uuid.UUID,
     ctx: AuthenticatedContext = Depends(get_authenticated_context),
     repo: StudyNestRepository = Depends(get_repository),
@@ -488,7 +531,7 @@ async def get_job_status(
 
 
 @documents_router.post("/jobs/{job_id}/retry", response_model=JobOut)
-async def retry_job(
+def retry_job(
     job_id: uuid.UUID,
     request: Request,
     ctx: AuthenticatedContext = Depends(get_authenticated_context),
@@ -505,7 +548,7 @@ async def retry_job(
         embedder=embedder,
         workspace_id=workspace_id,
         job_id=job.id,
-        profile_key=settings.default_embedding_profile,
+        profile_key=settings.embedding_profile,
     )
     return JobOut(
         id=updated.id,

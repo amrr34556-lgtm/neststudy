@@ -35,7 +35,7 @@ services:
     build:
       context: ../..
       dockerfile: infra/docker/api.Dockerfile
-    command: ["uv", "run", "celery", "-A", "app.tasks.celery_app:celery_app", "worker", "--loglevel=info", "-Q", "default"]
+    command: ["uv", "run", "celery", "-A", "app.tasks.celery_app:celery_app", "worker", "--loglevel=info", "-Q", "default,ingestion"]
     env_file:
       - ../../.env
     environment:

@@ -27,7 +27,7 @@ interface AdminUserRow {
 }
 
 export default function AdminUsersPage() {
-  const { accessToken } = useAuth();
+  const { accessToken, me } = useAuth();
   const [users, setUsers] = useState<AdminUserRow[]>([]);
   const [search, setSearch] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -99,7 +99,7 @@ export default function AdminUsersPage() {
                     <Button
                       size="sm"
                       variant={u.account_status === "active" ? "destructive" : "secondary"}
-                      onClick={() => {
+                      disabled={me?.admin_role === "support" || u.user_id === me?.profile.user_id} onClick={() => {
                         setTargetUser(u);
                         setReason("");
                       }}

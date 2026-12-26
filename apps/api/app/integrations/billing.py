@@ -69,7 +69,7 @@ class SandboxBillingAdapter:
         expected = hmac.new(
             self._webhook_secret, f"{ts}.".encode() + raw_body, hashlib.sha256
         ).hexdigest()
-        return hmac.compare_digest(expected, sig)
+        return sig.isascii() and hmac.compare_digest(expected, sig)
 
     def get_subscription(self, workspace_id: uuid.UUID) -> SubscriptionRecord:
         sub = self._subscriptions.get(workspace_id)

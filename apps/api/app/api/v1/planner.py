@@ -55,7 +55,7 @@ class PlannerStore:
 
 
 def get_planner_store(request: Request) -> PlannerStore:
-    store: PlannerStore = request.app.state.planner_store
+    store: PlannerStore = request.state.services.planner_store
     return store
 
 
@@ -217,7 +217,7 @@ async def get_progress(
     planner: PlannerStore = Depends(get_planner_store),
 ) -> ProgressSummaryOut:
     assert_workspace_access(repo, workspace_id, ctx.claims.user_id)
-    study_store: StudyToolsStore = request.app.state.study_store
+    study_store: StudyToolsStore = request.state.services.study_store
 
     tasks = [t for t in planner.tasks.values() if t.workspace_id == workspace_id]
     completed_tasks = sum(1 for t in tasks if t.status == "completed")
@@ -229,8 +229,7 @@ async def get_progress(
     avg_pct: float | None = None
     if submitted_attempts:
         avg_pct = round(
-            sum(((a.score_points or 0) / a.max_points) * 100.0 for a in submitted_attempts)
-            / len(submitted_attempts),
+            sum(((a.score_points or 0) / a.max_points) * 100.0 for a in submitted_attempts) / len(submitted_attempts),
             1,
         )
 
@@ -263,8 +262,10 @@ async def request_data_export(
         status="completed",
     )
     planner.privacy_requests[req.id] = req
-    subjects, _ = repo.list_subjects(workspace_id, include_archived=True, limit=100, offset=0)
-    docs, _ = repo.list_documents(workspace_id, limit=100, offset=0)
+    _, subject_count = repo.list_subjects(workspace_id, include_archived=True, limit=1, offset=0)
+    subjects, _ = repo.list_subjects(workspace_id, include_archived=True, limit=subject_count, offset=0)
+    _, document_count = repo.list_documents(workspace_id, limit=1, offset=0)
+    docs, _ = repo.list_documents(workspace_id, limit=document_count, offset=0)
     return {
         "request_id": str(req.id),
         "status": req.status,
@@ -290,5 +291,5 @@ async def request_account_deletion(
     return {
         "request_id": str(req.id),
         "status": req.status,
-        "notice": "Account deletion queued. Legally required billing audit records are retained per policy.",
+        "notice": "Account deletion request recorded for review. No data has been removed yet.",
     }

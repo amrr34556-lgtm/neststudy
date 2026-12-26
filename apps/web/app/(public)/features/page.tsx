@@ -57,7 +57,7 @@ const FEATURE_GROUPS = [
   {
     icon: Lock,
     title: "Private Workspace",
-    description: "Your files are isolated to your account with full export and deletion control.",
+    description: "Manage your private documents and request account deletion from Settings.",
   },
 ];
 

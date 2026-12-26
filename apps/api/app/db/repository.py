@@ -366,6 +366,9 @@ class StudyNestRepository:
             if doc.workspace_id == workspace_id and doc.subject_id == subject_id:
                 doc.subject_id = None
                 doc.updated_at = _utcnow()
+        for session in self._upload_sessions.values():
+            if session.workspace_id==workspace_id and session.subject_id==subject_id:
+                session.subject_id=None
         del self._subjects[subject_id]
 
     def count_subject_documents(self, workspace_id: uuid.UUID, subject_id: uuid.UUID) -> int:
@@ -437,6 +440,8 @@ class StudyNestRepository:
             if (
                 existing.original_filename != original_filename
                 or existing.expected_bytes != expected_bytes
+                or existing.subject_id != subject_id
+                or existing.declared_mime != declared_mime
             ):
                 raise AppError(
                     status_code=409,

@@ -92,7 +92,7 @@ class AdminAuditStore:
 
 
 def get_audit_store(request: Request) -> AdminAuditStore:
-    store: AdminAuditStore = request.app.state.admin_audit_store
+    store: AdminAuditStore = request.state.services.admin_audit_store
     return store
 
 
@@ -125,7 +125,7 @@ async def admin_overview(
     audit: AdminAuditStore = Depends(get_audit_store),
 ) -> dict[str, object]:
     """Aggregated operational counts derived strictly from real stored state."""
-    billing: SandboxBillingAdapter = request.app.state.billing_adapter
+    billing: SandboxBillingAdapter = request.state.services.billing_adapter
     profiles = repo.list_all_profiles()
     docs = repo.list_all_active_documents()
     jobs = repo.list_all_jobs()
@@ -140,9 +140,7 @@ async def admin_overview(
         "documents_ready": sum(1 for d in docs if d.status == "ready"),
         "documents_failed": sum(1 for d in docs if d.status == "failed"),
         "jobs_failed": sum(1 for j in jobs if j.status == "failed"),
-        "paid_subscriptions_active": sum(
-            1 for s in subs if s.status == "active" and s.plan_code != "free"
-        ),
+        "paid_subscriptions_active": sum(1 for s in subs if s.status == "active" and s.plan_code != "free"),
         "audit_events_count": len(audit._entries),
     }
 
@@ -156,7 +154,7 @@ async def admin_list_users(
     repo: StudyNestRepository = Depends(get_repository),
 ) -> list[dict[str, object]]:
     """Metadata-only user listing (no private study materials)."""
-    quotas: QuotaService = request.app.state.quota_service
+    quotas: QuotaService = request.state.services.quota_service
     items: list[dict[str, object]] = []
     for p in repo.list_all_profiles():
         if status_filter and p.account_status != status_filter:
@@ -198,6 +196,8 @@ async def admin_update_user_status(
     if existing is None:
         raise AppError(status_code=404, code="NOT_FOUND", message="User not found.")
 
+    if repo.get_platform_admin(user_id) and ctx.admin_role != "super_admin":
+        raise AppError(status_code=403, code="ADMIN_REQUIRED", message="Super administrator required.")
     prev_status = existing.account_status
     updated = repo.set_account_status_server_only(user_id, body.account_status)
     entry = audit.record(
@@ -247,7 +247,7 @@ async def admin_list_documents_metadata(
 
 
 @admin_router.post("/jobs/{job_id}/retry")
-async def admin_retry_job(
+def admin_retry_job(
     job_id: uuid.UUID,
     request: Request,
     reason: str = Query(default="Operator retry of failed ingestion job", min_length=5, max_length=200),
@@ -260,7 +260,9 @@ async def admin_retry_job(
         raise AppError(status_code=404, code="NOT_FOUND", message="Job not found.")
     retried = repo.create_retry_job(job.workspace_id, job_id)
     settings: Settings = request.app.state.settings
-    storage: StorageAdapter = request.app.state.storage
+    if request.app.state.durable and not settings.supabase_service_role_key:
+        raise AppError(status_code=503, code="STORAGE_CONFIG", message="Admin retry requires server storage.")
+    storage: StorageAdapter = request.state.services.storage
     embedder: EmbeddingProvider = request.app.state.embedder
     updated = run_ingestion_job(
         repo=repo,
@@ -268,7 +270,7 @@ async def admin_retry_job(
         embedder=embedder,
         workspace_id=job.workspace_id,
         job_id=retried.id,
-        profile_key=settings.default_embedding_profile,
+        profile_key=settings.embedding_profile,
     )
     entry = audit.record(
         actor_user_id=ctx.claims.user_id,
@@ -289,7 +291,7 @@ async def admin_list_subscriptions(
     request: Request,
     _ctx: AuthenticatedContext = Depends(require_platform_admin),
 ) -> list[dict[str, object]]:
-    billing: SandboxBillingAdapter = request.app.state.billing_adapter
+    billing: SandboxBillingAdapter = request.state.services.billing_adapter
     return [
         {
             "workspace_id": str(s.workspace_id),
@@ -311,8 +313,10 @@ async def admin_reconcile_billing(
     ctx: AuthenticatedContext = Depends(require_platform_admin),
     audit: AdminAuditStore = Depends(get_audit_store),
 ) -> dict[str, object]:
-    billing: SandboxBillingAdapter = request.app.state.billing_adapter
-    quotas: QuotaService = request.app.state.quota_service
+    billing: SandboxBillingAdapter = request.state.services.billing_adapter
+    quotas: QuotaService = request.state.services.quota_service
+    if request.app.state.durable and workspace_id not in request.state.services.repository._workspaces:
+        raise AppError(status_code=404, code="NOT_FOUND", message="Workspace unavailable.")
     sub = billing.get_subscription(workspace_id)
     effective = sub.plan_code if sub.status in {"active", "trialing"} else "free"
     quotas.set_plan_code(workspace_id, effective)

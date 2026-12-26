@@ -218,13 +218,17 @@ export default function SettingsPage() {
             <div className="flex flex-wrap gap-3">
               <Button variant="secondary" onClick={handleExportData} disabled={!accessToken || exporting}>
                 <Download className="h-4 w-4" aria-hidden="true" />
-                {exporting ? "Exporting..." : "Export Workspace JSON"}
+                {exporting ? "Exporting..." : "Export Subject and Document Index"}
               </Button>
               <Button
                 variant="secondary"
                 onClick={async () => {
-                  await signOut();
-                  router.push("/login");
+                  try {
+                    await signOut();
+                    router.replace("/login");
+                  } catch {
+                    pushToast({ tone: "error", title: "Could not sign out. Please try again." });
+                  }
                 }}
               >
                 Sign Out
@@ -245,7 +249,7 @@ export default function SettingsPage() {
           open={deleteOpen}
           onClose={() => setDeleteOpen(false)}
           title="Request permanent account deletion"
-          description="Type DELETE to confirm. Your documents, chunks, embeddings, notes, flashcards, and quizzes will be queued for purge. Minimal billing audit records are retained per policy."
+          description="Type DELETE to confirm. This records a request for review. Your data will not be removed automatically."
           footer={
             <>
               <Button variant="secondary" onClick={() => setDeleteOpen(false)}>

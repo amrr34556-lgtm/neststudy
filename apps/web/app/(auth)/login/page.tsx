@@ -59,6 +59,8 @@ export default function LoginPage() {
       const params = new URLSearchParams(window.location.search);
       const nextPath = getSafeRedirectPath(params.get("next"), "/app");
       router.push(nextPath);
+    } catch {
+      setError("Sign-in is unavailable. Please try again later.");
     } finally {
       setSubmitting(false);
     }

@@ -29,7 +29,7 @@ def create_celery_app() -> Celery:
             "app.tasks.smoke.*": {"queue": "default"},
             "app.tasks.ingestion.*": {"queue": "ingestion"},
         },
-        beat_schedule={},
+        beat_schedule={"remove-objects": {"task": "app.tasks.ingestion.remove_objects", "schedule": 60.0}},
     )
     return celery_app
 

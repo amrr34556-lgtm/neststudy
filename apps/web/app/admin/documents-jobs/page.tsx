@@ -27,7 +27,7 @@ interface AdminDocRow {
 }
 
 export default function AdminDocumentsJobsPage() {
-  const { accessToken } = useAuth();
+  const { accessToken, me } = useAuth();
   const [rows, setRows] = useState<AdminDocRow[]>([]);
   const [error, setError] = useState<string | null>(null);
 
@@ -88,7 +88,7 @@ export default function AdminDocumentsJobsPage() {
                   <TableCell>{r.failed_reason_code ?? "—"}</TableCell>
                   <TableCell className="text-right">
                     {r.status === "failed" && r.latest_job_id && (
-                      <Button size="sm" variant="secondary" onClick={() => retryJob(r.latest_job_id!)}>
+                      <Button size="sm" variant="secondary" disabled={me?.admin_role === "support"} onClick={() => retryJob(r.latest_job_id!)}>
                         Retry Job
                       </Button>
                     )}

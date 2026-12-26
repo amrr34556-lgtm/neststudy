@@ -40,6 +40,7 @@ def main() -> int:
             conn.commit()
 
             with conn.cursor() as cur:
+                cur.execute("select pg_advisory_xact_lock(173194, 2)")
                 cur.execute("select version, checksum from public.schema_migrations")
                 applied = {row[0]: row[1] for row in cur.fetchall()}
 
@@ -50,6 +51,7 @@ def main() -> int:
 
                 if version in applied:
                     if applied[version] != checksum:
+                        conn.rollback()
                         print(f"ERROR: Checksum mismatch for already-applied migration {version}")
                         return 3
                     print(f"SKIP  {version} (already applied)")
@@ -62,13 +64,13 @@ def main() -> int:
                         "insert into public.schema_migrations (version, checksum) values (%s, %s)",
                         (version, checksum),
                     )
-                conn.commit()
-                print(f"DONE  {version}")
+                print(f"STAGED  {version}")
+            conn.commit()
 
         print("All migrations verified/applied successfully.")
         return 0
     except Exception as exc:
-        print(f"Migration failed: {type(exc).__name__}: {exc}")
+        print(f"Migration failed: {type(exc).__name__}")
         return 1
 
 

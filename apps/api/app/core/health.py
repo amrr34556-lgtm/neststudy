@@ -32,14 +32,20 @@ class ReadinessResponse(BaseModel):
     checks: dict[str, DependencyCheck]
 
 
-def _check_postgres_sync(database_url: str, timeout_seconds: float = 3.0) -> DependencyCheck:
+def _check_postgres_sync(database_url: str, timeout_seconds: float = 8.0) -> DependencyCheck:
     try:
         with (
             psycopg.connect(database_url, connect_timeout=int(timeout_seconds)) as conn,
             conn.cursor() as cur,
         ):
-            cur.execute("SELECT 1")
-            cur.fetchone()
+            cur.execute("""select exists(select 1 from storage.buckets
+                where id='studynest-private' and public=false)
+                and to_regclass('app_private.workspace_state') is not null
+                and to_regclass('app_private.object_removals') is not null
+                and to_regprocedure('app_private.removal_pending(text)') is not null""")
+            result = cur.fetchone()
+            if not result or not result[0]:
+                return DependencyCheck(status="unavailable", detail="Schema or private bucket unavailable.")
         return DependencyCheck(status="ok")
     except Exception:
         return DependencyCheck(
@@ -78,9 +84,7 @@ async def evaluate_readiness(settings: Settings) -> ReadinessResponse:
             detail="DATABASE_URL is not configured.",
         )
     else:
-        checks["database"] = await asyncio.to_thread(
-            _check_postgres_sync, settings.database_url
-        )
+        checks["database"] = await asyncio.to_thread(_check_postgres_sync, settings.database_url)
 
     if not settings.redis_url:
         checks["redis"] = DependencyCheck(

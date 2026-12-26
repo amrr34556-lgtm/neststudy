@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import secrets
 import uuid
 from collections.abc import Awaitable, Callable
 
-from fastapi import FastAPI, Request, Response, status
+from fastapi import Depends, FastAPI, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -21,6 +22,7 @@ from app.core.health import HealthResponse, ReadinessResponse, evaluate_readines
 from app.core.logging import configure_logging
 from app.core.rate_limit import RateLimiter
 from app.db.repository import StudyNestRepository
+from app.db.runtime import bind_services, durable
 from app.integrations.billing import SandboxBillingAdapter
 from app.integrations.storage import InMemoryStorageAdapter, StorageAdapter
 from app.rag.embeddings import (
@@ -90,11 +92,35 @@ def create_app(
     if settings.app_env in {"staging", "production"} and not settings.billing_webhook_secret:
         raise RuntimeError("BILLING_WEBHOOK_SECRET must be explicitly configured in staging/production.")
 
+    if settings.embedding_profile != settings.default_embedding_profile:
+        import logging
+
+        logging.getLogger(__name__).warning("Development storage is using the Gemini-compatible embedding profile.")
+    app.state.durable = durable(settings)
+    if app.state.durable and (repository is not None or storage is not None):
+        raise RuntimeError("Use explicit memory persistence for test doubles.")
+    if settings.app_env in ("production", "staging") and jwt_hs256_secret:
+        raise RuntimeError("Test JWT configuration is disabled.")
+    if settings.app_env in ("production", "staging"):
+        if not settings.supabase_jwks_url or not settings.supabase_jwks_url.startswith("https://"):
+            raise RuntimeError("Supabase JWKS requires HTTPS.")
+        for provider in (settings.ai_primary_provider, settings.ai_fallback_provider):
+            if (
+                provider == "mock"
+                or (
+                    provider == "openai"
+                    and (not settings.openai_api_key or "gpt-4o-mini" not in settings.allowed_model_list)
+                )
+                or (provider == "gemini" and settings.gemini_model not in settings.allowed_model_list)
+            ):
+                raise RuntimeError("Configured model must be allowed and have credentials.")
+        if "*" in settings.cors_origins:
+            raise RuntimeError("Production requires explicit CORS origins.")
     app.state.settings = settings
-    app.state.repository = repository or StudyNestRepository()
+    app.state.repository = None if app.state.durable else (repository or StudyNestRepository())
     app.state.jwt_verifier = JwtVerifier(settings, hs256_secret=jwt_hs256_secret)
     app.state.rate_limiter = RateLimiter()
-    app.state.storage = storage or InMemoryStorageAdapter()
+    app.state.storage = None if app.state.durable else (storage or InMemoryStorageAdapter())
     default_embedder: EmbeddingProvider = (
         GeminiEmbeddingProvider(settings.gemini_api_key)
         if settings.gemini_api_key and settings.app_env != "test"
@@ -102,13 +128,14 @@ def create_app(
     )
     app.state.embedder = embedder or default_embedder
     app.state.provider_router = provider_router or _build_provider_router(settings)
-    app.state.chat_store = ChatStore()
-    app.state.study_store = StudyToolsStore()
-    app.state.planner_store = PlannerStore()
-    app.state.quota_service = QuotaService()
-    app.state.admin_audit_store = AdminAuditStore()
+    if not app.state.durable:
+        app.state.chat_store = ChatStore()
+        app.state.study_store = StudyToolsStore()
+        app.state.planner_store = PlannerStore()
+        app.state.quota_service = QuotaService()
+        app.state.admin_audit_store = AdminAuditStore()
     app.state.billing_adapter = SandboxBillingAdapter(
-        webhook_secret=settings.billing_webhook_secret or "sandbox-webhook-signing-secret"
+        webhook_secret=settings.billing_webhook_secret or secrets.token_urlsafe(32)
     )
 
     app.add_middleware(
@@ -133,6 +160,8 @@ def create_app(
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+        if request.url.path.startswith("/api/v1/"):
+            response.headers["Cache-Control"] = "no-store"
         return response
 
     register_exception_handlers(app)
@@ -161,11 +190,12 @@ def create_app(
         http_status = (
             status.HTTP_503_SERVICE_UNAVAILABLE
             if readiness.status == "not_ready"
+            or (settings.app_env in ("staging", "production") and readiness.status != "ready")
             else status.HTTP_200_OK
         )
         return JSONResponse(status_code=http_status, content=readiness.model_dump())
 
-    app.include_router(api_v1_router, prefix="/api/v1")
+    app.include_router(api_v1_router, prefix="/api/v1", dependencies=[Depends(bind_services, scope="function")])
 
     return app
 

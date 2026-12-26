@@ -58,7 +58,7 @@ export default function UploadDocumentsPage() {
           id: `${file.name}-${Date.now()}-${Math.random()}`,
           file,
           status: "failed",
-          message: "Unsupported file type. Allowed: PDF (text), DOCX, TXT, Markdown.",
+          message: "Unsupported file type. Allowed: PDF (text), DOCX, PPTX, TXT, Markdown.",
         });
         continue;
       }
@@ -109,7 +109,15 @@ export default function UploadDocumentsPage() {
             ? session.signed_upload_url
             : `${apiClient.getBaseUrl()}${session.signed_upload_url}`;
 
-          const putRes = await fetch(uploadUrl, { method: "PUT", body: item.file });
+          const sessionPath = `/api/v1/uploads/${session.upload_id}/content`;
+          const putRes = await fetch(uploadUrl, {
+            method: "PUT",
+            body: item.file,
+            redirect: "error",
+            headers: session.signed_upload_url === sessionPath
+              ? { Authorization: `Bearer ${accessToken}` }
+              : undefined,
+          });
           if (!putRes.ok) {
             throw new Error("Signed storage upload failed.");
           }

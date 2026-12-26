@@ -16,6 +16,7 @@ class Settings(BaseSettings):
         env_file=(".env", "../../.env"),
         env_file_encoding="utf-8",
         case_sensitive=False,
+        hide_input_in_errors=True,
         extra="ignore",
     )
 
@@ -27,6 +28,7 @@ class Settings(BaseSettings):
     allowed_origins: str = "http://localhost:3000"
 
     # Database (server-only)
+    persistence: Literal["auto", "postgres", "memory"] = "auto"
     database_url: str | None = None
     database_migration_url: str | None = None
 
@@ -62,12 +64,22 @@ class Settings(BaseSettings):
     billing_secret_key: str | None = None
     billing_webhook_secret: str | None = None
 
-    @field_validator("database_url", "redis_url", "supabase_url", mode="before")
+    @field_validator(
+        "database_url", "redis_url", "supabase_url", "supabase_service_role_key", "supabase_jwks_url", mode="before"
+    )
     @classmethod
     def _empty_str_to_none(cls, value: object) -> object:
         if isinstance(value, str) and value.strip() == "":
             return None
         return value
+
+    @property
+    def embedding_profile(self) -> str:
+        # Only Gemini has a live embedding adapter. Development databases may
+        # still have the original scaffold profile selected.
+        if self.app_env == "development" and self.database_url and self.persistence != "memory" and self.gemini_api_key:
+            return "e002_gemini"
+        return self.default_embedding_profile
 
     @property
     def cors_origins(self) -> list[str]:

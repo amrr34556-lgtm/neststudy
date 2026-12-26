@@ -22,7 +22,7 @@ class AuthenticatedContext:
 
 
 def get_repository(request: Request) -> StudyNestRepository:
-    repo: StudyNestRepository = request.app.state.repository
+    repo: StudyNestRepository = request.state.services.repository
     return repo
 
 
@@ -32,6 +32,7 @@ def get_jwt_verifier(request: Request) -> JwtVerifier:
 
 
 def get_authenticated_context(
+    request: Request,
     authorization: str | None = Header(default=None),
     verifier: JwtVerifier = Depends(get_jwt_verifier),
     repo: StudyNestRepository = Depends(get_repository),
@@ -44,10 +45,10 @@ def get_authenticated_context(
         )
 
     token = authorization[7:].strip()
-    claims = verifier.verify(token)
+    claims = getattr(request.state, "claims", None) or verifier.verify(token)
     profile, ws, _ = repo.ensure_user_bootstrap(claims.user_id)
 
-    if profile.account_status != "active":
+    if profile.account_status != "active" or ws.status != "active":
         raise AppError(
             status_code=403,
             code="ACCOUNT_SUSPENDED",
@@ -64,6 +65,7 @@ def get_authenticated_context(
 
 
 def require_platform_admin(
+    request: Request,
     ctx: AuthenticatedContext = Depends(get_authenticated_context),
 ) -> AuthenticatedContext:
     if ctx.admin_role is None:
@@ -72,6 +74,10 @@ def require_platform_admin(
             code="ADMIN_REQUIRED",
             message="Platform administrator privileges are required.",
         )
+    if request.method not in ("GET", "HEAD"):
+        restricted = request.url.path.endswith(("/settings", "/reconcile"))
+        if ctx.admin_role == "support" or (restricted and ctx.admin_role != "super_admin"):
+            raise AppError(status_code=403, code="ADMIN_REQUIRED", message="Insufficient administrator role.")
     return ctx
 
 

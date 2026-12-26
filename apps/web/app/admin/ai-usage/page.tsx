@@ -39,7 +39,7 @@ interface AuditEntry {
 }
 
 export default function AdminAiUsagePage() {
-  const { accessToken } = useAuth();
+  const { accessToken, me } = useAuth();
   const [settings, setSettings] = useState<AdminSettingsData | null>(null);
   const [auditLogs, setAuditLogs] = useState<AuditEntry[]>([]);
   const [cap, setCap] = useState("50");
@@ -104,13 +104,16 @@ export default function AdminAiUsagePage() {
               </Badge>
             </div>
 
+            <p className="text-sm text-muted">
+              Monthly AI budget (USD). This value is recorded for review. Provider charges are not capped automatically.
+            </p>
             <form onSubmit={handleSave} className="grid max-w-lg gap-3 pt-2">
               <Input
                 type="number"
                 min={0}
                 value={cap}
                 onChange={(e) => setCap(e.target.value)}
-                aria-label="Monthly AI cost cap USD"
+                aria-label="Monthly AI budget reference in USD"
               />
               <Input
                 placeholder="Audit reason for change (min 5 chars)"
@@ -118,7 +121,7 @@ export default function AdminAiUsagePage() {
                 onChange={(e) => setReason(e.target.value)}
                 required
               />
-              <Button type="submit" disabled={!accessToken || reason.trim().length < 5}>
+              <Button type="submit" disabled={!accessToken || me?.admin_role !== "super_admin" || reason.trim().length < 5}>
                 Save Audited Settings
               </Button>
             </form>

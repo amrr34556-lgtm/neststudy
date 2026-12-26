@@ -64,7 +64,7 @@ class GeminiEmbeddingProvider:
             for text in texts:
                 resp = client.post(
                     url,
-                    params={"key": self._api_key},
+                    headers={"x-goog-api-key": self._api_key},
                     json={
                         "content": {"parts": [{"text": text[:8000]}]},
                         "outputDimensionality": profile.dimensions,

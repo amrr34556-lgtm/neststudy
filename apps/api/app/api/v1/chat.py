@@ -12,6 +12,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Header, Request, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.concurrency import run_in_threadpool
 
 from app.auth.dependencies import (
     AuthenticatedContext,
@@ -87,7 +88,7 @@ class ChatStore:
 
 
 def get_chat_store(request: Request) -> ChatStore:
-    store: ChatStore = request.app.state.chat_store
+    store: ChatStore = request.state.services.chat_store
     return store
 
 
@@ -97,7 +98,7 @@ def get_provider_router(request: Request) -> ProviderRouter:
 
 
 def get_quota_service(request: Request) -> QuotaService:
-    quotas: QuotaService = request.app.state.quota_service
+    quotas: QuotaService = request.state.services.quota_service
     return quotas
 
 
@@ -176,9 +177,7 @@ def _msg_to_out(repo: StudyNestRepository, workspace_id: uuid.UUID, msg: Message
                 document_title="Source unavailable" if unavailable else c.document_title,
                 page_no=None if unavailable else c.page_no,
                 section_path=None if unavailable else c.section_path,
-                quoted_excerpt=(
-                    "[Source was deleted or revoked]" if unavailable else c.quoted_excerpt
-                ),
+                quoted_excerpt=("[Source was deleted or revoked]" if unavailable else c.quoted_excerpt),
                 source_unavailable=unavailable,
             )
         )
@@ -323,27 +322,27 @@ async def send_message(
 
     settings: Settings = request.app.state.settings
     embedder: EmbeddingProvider = request.app.state.embedder
-    recent_user_queries = [
-        m.body_markdown for m in store.messages.get(conversation_id, []) if m.role == "user"
-    ][-3:]
+    recent_user_queries = [m.body_markdown for m in store.messages.get(conversation_id, []) if m.role == "user"][-3:]
 
     try:
-        retrieval = retrieve_scoped_evidence(
+        retrieval = await run_in_threadpool(
+            retrieve_scoped_evidence,
             repo=repo,
             embedder=embedder,
             workspace_id=workspace_id,
             query=body.content,
-            profile_key=settings.default_embedding_profile,
+            profile_key=settings.embedding_profile,
             subject_id=conv.subject_id if conv.scope_type == "subject" else None,
             document_ids=conv.document_ids if conv.scope_type == "documents" else None,
             recent_user_queries=recent_user_queries,
         )
 
-        gen = router.generate(
+        gen = await run_in_threadpool(
+            router.generate,
             GenerationRequest(
                 question=body.content,
                 evidence=retrieval.evidence,
-            )
+            ),
         )
         verified_chunks = filter_verified_citations(gen.cited_evidence_ids, retrieval.evidence)
 

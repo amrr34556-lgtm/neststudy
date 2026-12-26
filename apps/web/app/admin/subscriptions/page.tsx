@@ -26,7 +26,7 @@ interface AdminSubRow {
 }
 
 export default function AdminSubscriptionsPage() {
-  const { accessToken } = useAuth();
+  const { accessToken, me } = useAuth();
   const [rows, setRows] = useState<AdminSubRow[]>([]);
   const [error, setError] = useState<string | null>(null);
 
@@ -80,7 +80,7 @@ export default function AdminSubscriptionsPage() {
                   </TableCell>
                   <TableCell>{r.provider}</TableCell>
                   <TableCell className="text-right">
-                    <Button size="sm" variant="secondary" onClick={() => reconcile(r.workspace_id)}>
+                    <Button size="sm" variant="secondary" disabled={me?.admin_role !== "super_admin"} onClick={() => reconcile(r.workspace_id)}>
                       Reconcile
                     </Button>
                   </TableCell>

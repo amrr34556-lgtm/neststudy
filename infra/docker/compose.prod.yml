@@ -19,9 +19,17 @@ services:
     restart: unless-stopped
     environment:
       APP_ENV: production
+      PERSISTENCE: postgres
+      DATABASE_URL: ${DATABASE_URL:?required}
+      SUPABASE_URL: ${SUPABASE_URL:?required}
+      SUPABASE_JWKS_URL: ${SUPABASE_JWKS_URL:?required}
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:?required}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?required}
       REDIS_URL: redis://redis:6379/0
       CELERY_BROKER_URL: redis://redis:6379/0
       CELERY_RESULT_BACKEND: redis://redis:6379/1
+      BILLING_WEBHOOK_SECRET: ${BILLING_WEBHOOK_SECRET:?required}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:?required}
     ports:
       - "8000:8000"
     depends_on:
@@ -38,9 +46,15 @@ services:
       context: ../..
       dockerfile: infra/docker/api.Dockerfile
     restart: unless-stopped
-    command: ["uv", "run", "celery", "-A", "app.tasks.celery_app:celery_app", "worker", "--loglevel=info", "-Q", "default"]
+    command: ["uv", "run", "celery", "-A", "app.tasks.celery_app:celery_app", "worker", "--loglevel=info", "-Q", "default,ingestion"]
     environment:
       APP_ENV: production
+      PERSISTENCE: postgres
+      DATABASE_URL: ${DATABASE_URL:?required}
+      SUPABASE_URL: ${SUPABASE_URL:?required}
+      SUPABASE_JWKS_URL: ${SUPABASE_JWKS_URL:?required}
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:?required}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?required}
       REDIS_URL: redis://redis:6379/0
       CELERY_BROKER_URL: redis://redis:6379/0
       CELERY_RESULT_BACKEND: redis://redis:6379/1

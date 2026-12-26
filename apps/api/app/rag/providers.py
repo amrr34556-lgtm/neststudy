@@ -208,7 +208,7 @@ class GeminiProvider:
             "generationConfig": gen_config,
         }
         with httpx.Client(timeout=30.0) as client:
-            resp = client.post(url, params={"key": self._api_key}, json=payload)
+            resp = client.post(url, headers={"x-goog-api-key": self._api_key}, json=payload)
             resp.raise_for_status()
             data = resp.json()
 
@@ -244,7 +244,7 @@ class GeminiProvider:
             "generationConfig": gen_config,
         }
         with httpx.Client(timeout=30.0) as client:
-            resp = client.post(url, params={"key": self._api_key}, json=payload)
+            resp = client.post(url, headers={"x-goog-api-key": self._api_key}, json=payload)
             resp.raise_for_status()
             data = resp.json()
         parts = data["candidates"][0]["content"]["parts"]

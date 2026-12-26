@@ -1,34 +1,39 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-/**
- * Edge route guard for protected student (/app, /onboarding) and admin (/admin) paths.
- * Checks for a Supabase auth session cookie or client session hint; API still enforces
- * authoritative server-side JWT verification on every request.
- */
 export function middleware(request: NextRequest) {
-  const { pathname } = request.nextUrl;
-  const isProtected =
-    pathname.startsWith("/app") ||
-    pathname.startsWith("/admin") ||
-    pathname.startsWith("/onboarding");
-
-  if (!isProtected) {
-    return NextResponse.next();
+  const nonce = btoa(crypto.randomUUID());
+  const dev = process.env.NODE_ENV === "development";
+  const origins = new Set(["'self'"]);
+  const api = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
+  const auth = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  for (const url of [api, auth]) {
+    if (!url) continue;
+    const parsed = new URL(url, request.nextUrl.origin);
+    if (["http:", "https:"].includes(parsed.protocol)) {
+      origins.add(parsed.origin);
+      if (url === auth) origins.add(parsed.origin.replace(/^http/, "ws"));
+    }
   }
-
-  const hasSupabaseCookie = request.cookies
-    .getAll()
-    .some((c) => c.name.includes("auth-token") || c.name === "sn-session");
-
-  if (!hasSupabaseCookie && process.env.NEXT_PUBLIC_ENFORCE_EDGE_AUTH === "true") {
-    const loginUrl = new URL("/login", request.url);
-    loginUrl.searchParams.set("next", pathname);
-    return NextResponse.redirect(loginUrl);
-  }
-
-  return NextResponse.next();
+  const policy = [
+    "default-src 'self'",
+    "script-src 'self' 'nonce-" + nonce + "'" + (dev ? " 'unsafe-eval'" : ""),
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob: https:",
+    "font-src 'self' data:",
+    "connect-src " + [...origins].join(" ") + (dev ? " ws: wss:" : ""),
+    "frame-ancestors 'none'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+  ].join("; ");
+  const headers = new Headers(request.headers);
+  headers.set("x-nonce", nonce);
+  headers.set("Content-Security-Policy", policy);
+  const response = NextResponse.next({ request: { headers } });
+  response.headers.set("Content-Security-Policy", policy);
+  return response;
 }
 
 export const config = {
-  matcher: ["/app/:path*", "/admin/:path*", "/onboarding/:path*"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|images/).*)"],
 };

@@ -237,7 +237,16 @@ async def request_password_reset(
     """Rate-limited generic reset endpoint; never reveals whether an email exists."""
     limiter: RateLimiter = request.app.state.rate_limiter
     client_host = request.client.host if request.client else "unknown"
-    limiter.check(f"pw-reset:{client_host}:{body.email.strip().lower()}", limit=5, window_seconds=300)
+    if request.app.state.durable:
+        from starlette.concurrency import run_in_threadpool
+
+        from app.db.runtime import check_limit
+
+        dsn = request.app.state.settings.database_url
+        await run_in_threadpool(check_limit, dsn, f"reset-host:{client_host}", 20, 300)
+        await run_in_threadpool(check_limit, dsn, f"reset:{body.email.strip().lower()}", 5, 300)
+    else:
+        limiter.check(f"pw-reset:{client_host}:{body.email.strip().lower()}", limit=5, window_seconds=300)
     return PasswordResetNoticeResponse(
         message="If an account matches that email address, a password reset link will be sent."
     )

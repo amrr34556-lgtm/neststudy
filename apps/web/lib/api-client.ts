@@ -452,6 +452,8 @@ export class ApiClient {
   completeUpload(accessToken: string, uploadId: string): Promise<CompleteUploadResponse> {
     return this.request<CompleteUploadResponse>(`/api/v1/uploads/${uploadId}/complete`, {
       method: "POST",
+      // Completion still waits for private storage, extraction and embedding.
+      timeoutMs: 120_000,
       accessToken,
     });
   }

@@ -9,6 +9,8 @@ describe("Phase 2–4 Security & Navigation Helpers", () => {
     );
     expect(getSafeRedirectPath("https://evil.example/phish")).toBe("/app");
     expect(getSafeRedirectPath("//evil.example/phish")).toBe("/app");
+    expect(getSafeRedirectPath("/\\other.example")).toBe("/app");
+    expect(getSafeRedirectPath("/a/..//other.example")).toBe("/app");
     expect(getSafeRedirectPath(null)).toBe("/app");
   });
 });

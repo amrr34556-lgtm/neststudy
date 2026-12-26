@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from datetime import UTC, datetime
 
@@ -71,6 +72,8 @@ def run_ingestion_job(
             doc_status="validating",
         )
         blob = storage.get_bytes(rev.storage_bucket, rev.storage_key)
+        if blob and hashlib.sha256(blob).hexdigest() != rev.content_sha256:
+            raise DocumentParseError("CONTENT_CHANGED", "Source changed during ingestion.")
         if blob is None:
             raise DocumentParseError("STORAGE_OBJECT_MISSING", "Uploaded source file was not found.")
 

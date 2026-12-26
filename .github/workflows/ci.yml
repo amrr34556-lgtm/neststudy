@@ -8,8 +8,22 @@ on:
 
 jobs:
   api:
-    name: API (lint, typecheck, unit tests)
+    name: API (lint, typecheck, full tests)
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_DB: studynest_ci
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - "127.0.0.1:5432:5432"
+        options: >-
+          --health-cmd "pg_isready -U postgres -d studynest_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      APP_ENV: test
+      STUDYNEST_TEST_DATABASE: postgresql://postgres@127.0.0.1:5432/studynest_ci
     defaults:
       run:
         working-directory: apps/api
@@ -24,8 +38,14 @@ jobs:
         run: uv run ruff check .
       - name: Mypy strict typecheck
         run: uv run mypy app
-      - name: Pytest unit tests
-        run: uv run pytest tests/unit -q
+      - name: Prepare isolated database and check migration replay
+        run: |
+          psql "$STUDYNEST_TEST_DATABASE" -v ON_ERROR_STOP=1 -f tests/fixtures/local_supabase.sql
+          export DATABASE_MIGRATION_URL="$STUDYNEST_TEST_DATABASE" PYTHONPATH="$PWD"
+          uv run python ../../infra/scripts/apply_migrations.py
+          uv run python ../../infra/scripts/apply_migrations.py
+      - name: Pytest including durable restart and security tests
+        run: uv run pytest tests -q
 
   web:
     name: Web (lint, typecheck, tests, build)

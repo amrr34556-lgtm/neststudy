@@ -126,7 +126,7 @@ class StudyToolsStore:
 
 
 def get_study_store(request: Request) -> StudyToolsStore:
-    store: StudyToolsStore = request.app.state.study_store
+    store: StudyToolsStore = request.state.services.study_store
     return store
 
 
@@ -373,7 +373,7 @@ async def create_note(
     response_model=NoteOut,
     status_code=status.HTTP_201_CREATED,
 )
-async def generate_summary(
+def generate_summary(
     workspace_id: uuid.UUID,
     body: GenerateSummaryRequest,
     request: Request,
@@ -542,7 +542,7 @@ async def create_deck(
     response_model=DeckOut,
     status_code=status.HTTP_201_CREATED,
 )
-async def generate_deck(
+def generate_deck(
     workspace_id: uuid.UUID,
     body: GenerateDeckRequest,
     request: Request,

@@ -27,7 +27,7 @@ class JwtVerifier:
         self._settings = settings
         self._hs256_secret = hs256_secret
         self._jwks_client: PyJWKClient | None = (
-            PyJWKClient(settings.supabase_jwks_url)
+            PyJWKClient(settings.supabase_jwks_url, timeout=5)
             if settings.supabase_jwks_url and not hs256_secret
             else None
         )
@@ -91,6 +91,10 @@ class JwtVerifier:
                 code="TOKEN_EXPIRED",
                 message="Authentication session has expired. Please sign in again.",
             ) from exc
+        except jwt.PyJWKClientConnectionError as exc:
+            raise AppError(
+                status_code=503, code="AUTH_UNAVAILABLE", message="Session verification unavailable."
+            ) from exc
         except jwt.PyJWTError as exc:
             raise AppError(
                 status_code=401,
@@ -98,6 +102,8 @@ class JwtVerifier:
                 message="Invalid authentication token.",
             ) from exc
 
+        if payload.get("role", "authenticated") != "authenticated":
+            raise AppError(status_code=401, code="UNAUTHENTICATED", message="User session required.")
         sub = payload.get("sub")
         try:
             user_id = uuid.UUID(str(sub))

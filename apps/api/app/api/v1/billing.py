@@ -7,7 +7,7 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Header, Request
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict
 
 from app.auth.dependencies import (
@@ -25,12 +25,12 @@ billing_router = APIRouter(tags=["billing"])
 
 
 def get_billing_adapter(request: Request) -> SandboxBillingAdapter:
-    adapter: SandboxBillingAdapter = request.app.state.billing_adapter
+    adapter: SandboxBillingAdapter = request.state.services.billing_adapter
     return adapter
 
 
 def get_quota_service(request: Request) -> QuotaService:
-    quotas: QuotaService = request.app.state.quota_service
+    quotas: QuotaService = request.state.services.quota_service
     return quotas
 
 
@@ -172,21 +172,33 @@ async def create_portal(
 async def ingest_billing_webhook(
     provider: str,
     request: Request,
-    x_billing_signature: str | None = Header(default=None, alias="X-Billing-Signature"),
     billing: SandboxBillingAdapter = Depends(get_billing_adapter),
     quotas: QuotaService = Depends(get_quota_service),
 ) -> dict[str, object]:
     """Raw-body HMAC-verified webhook handler with replay/dedupe & out-of-order protection."""
-    raw_body = await request.body()
-    if not billing.verify_webhook_signature(raw_body, x_billing_signature):
-        raise AppError(
-            status_code=401,
-            code="INVALID_WEBHOOK_SIGNATURE",
-            message="Webhook signature verification failed.",
-        )
+    raw_body = request.state.verified_event
 
     try:
         payload = json.loads(raw_body.decode("utf-8"))
+        if (
+            not isinstance(payload.get("event_id"), str)
+            or not 1 <= len(payload["event_id"]) <= 200
+            or payload.get("event_type")
+            not in (
+                "subscription.activated",
+                "subscription.renewed",
+                "subscription.updated",
+                "subscription.canceled",
+                "subscription.payment_failed",
+            )
+            or payload.get("plan_code", "free") not in PLAN_LIMITS
+            or payload.get("interval", "month") not in ("month", "year")
+            or type(payload.get("cancel_at_period_end", False)) is not bool
+            or type(payload.get("event_timestamp")) is not int
+            or type(payload.get("amount_minor", 0)) is not int
+            or payload.get("amount_minor", 0) < 0
+        ):
+            raise ValueError
         event_id = str(payload["event_id"])
         event_type = str(payload["event_type"])
         workspace_id = uuid.UUID(str(payload["workspace_id"]))
